@@ -19,7 +19,7 @@ Na primeira vez o Godot demora alguns segundos para preparar tudo. É normal.
 
 Toda vez que o projeto muda na branch `main`, o GitHub monta sozinho uma versão para navegador:
 
-**https://henriquekardozo-tech.github.io/jogo-tomtom/**
+**https://henriquekardozo-tech.github.io/Jogo-tomtom/**
 
 Esse link abre no celular e dá para mandar no WhatsApp. Funciona melhor com o celular deitado.
 
