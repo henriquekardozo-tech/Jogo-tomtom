@@ -1,0 +1,135 @@
+extends Node
+## Estado global do jogo (fica vivo o tempo todo). Acesse de qualquer script com G.alguma_coisa.
+
+# dimensões do quarto (metade da largura em X e em Z, e altura)
+const RX := 9.0
+const RZ := 7.0
+const WH := 6.0
+
+const LVXP := [0, 0, 40, 100, 180, 280, 400, 550, 720, 900, 1100]
+
+var hero := {
+	"name": "Tomtom",
+	"gender": "Menino",
+	"skin": Color("#e0ac69"),
+	"hair": Color("#1c1410"),
+	"shirt": Color("#2f80ed"),
+	"style": "Curto",
+}
+
+var level := 0
+var phase := "menu"
+var coins := 0
+var xp := 0
+var hero_lv := 1
+var max_hearts := 5
+var hearts := 5
+var has_arm := false
+var up := {}          # upgrades comprados: id -> quantidade
+var sneaking := false
+var quality := "alto"
+var touch := false
+var time := 0.0
+
+# referências preenchidas pelo main.gd
+var main: Node3D
+var player: CharacterBody3D
+var room: Node3D
+var ui: CanvasLayer
+
+## Caixas de colisão "lógicas" (para escalar, linha de visão, chão das moedas).
+## Cada uma é um Dictionary {x0,x1,z0,z1,bot,top,name,bouncy}.
+var boxes: Array = []
+
+const PAUSED := ["menu", "letter", "power", "lose", "end", "shop", "lvlcard"]
+const COMBAT := ["stealth", "fight"]
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	touch = DisplayServer.is_touchscreen_available() or OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")
+	var cfg := ConfigFile.new()
+	if cfg.load("user://config.cfg") == OK:
+		quality = cfg.get_value("video", "quality", "medio" if touch else "alto")
+	else:
+		quality = "medio" if touch else "alto"
+
+
+func save_quality() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("video", "quality", quality)
+	cfg.save("user://config.cfg")
+
+
+func owned(id: String) -> int:
+	return int(up.get(id, 0))
+
+
+func paused() -> bool:
+	return phase in PAUSED
+
+
+func can_move() -> bool:
+	return phase in ["explore", "explore2", "package", "training", "stealth", "fight", "win", "opening", "free", "intro"]
+
+
+func can_act() -> bool:
+	return can_move() and phase != "opening" and phase != "intro"
+
+
+func xp_next() -> int:
+	if hero_lv + 1 < LVXP.size():
+		return LVXP[hero_lv + 1]
+	return LVXP[hero_lv] + 200
+
+
+## Altura do chão (topo da caixa mais alta abaixo de max_y) num ponto.
+func ground_at(x: float, z: float, r: float, max_y: float) -> float:
+	var gy := 0.0
+	for c in boxes:
+		if c.get("off", false):
+			continue
+		if x + r > c.x0 and x - r < c.x1 and z + r > c.z0 and z - r < c.z1 and c.top <= max_y and c.top > gy:
+			gy = c.top
+	return gy
+
+
+## Algum móvel alto bloqueia a visão entre A e B?
+func blocked(ax: float, az: float, bx: float, bz: float, h: float) -> bool:
+	for c in boxes:
+		if c.get("off", false) or c.top < h or c.bot > 1.3:
+			continue
+		var t0 := 0.0
+		var t1 := 1.0
+		var dx := bx - ax
+		var dz := bz - az
+		var miss := false
+		for axis in [[ax, dx, c.x0, c.x1], [az, dz, c.z0, c.z1]]:
+			var p: float = axis[0]
+			var dd: float = axis[1]
+			var lo: float = axis[2]
+			var hi: float = axis[3]
+			if absf(dd) < 1e-6:
+				if p < lo or p > hi:
+					miss = true
+					break
+				continue
+			var a := (lo - p) / dd
+			var b := (hi - p) / dd
+			if a > b:
+				var s := a
+				a = b
+				b = s
+			t0 = maxf(t0, a)
+			t1 = minf(t1, b)
+			if t0 > t1:
+				miss = true
+				break
+		if not miss and t0 <= t1 and t0 < 1.0:
+			return true
+	return false
+
+
+static func lerp_ang(a: float, b: float, t: float) -> float:
+	var d := wrapf(b - a, -PI, PI)
+	return a + d * minf(1.0, t)
