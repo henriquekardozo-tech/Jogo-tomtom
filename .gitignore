@@ -1,0 +1,5 @@
+# Pastas que o Godot cria sozinho
+.godot/
+/build/
+*.tmp
+export_credentials.cfg

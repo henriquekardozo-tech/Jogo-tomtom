@@ -1,0 +1,2015 @@
+extends Node3D
+## O CÉREBRO DO JOGO: monta tudo, cuida da câmera, dos controles e da história dos 3 níveis.
+##   Nível 1: A Carta Misteriosa (carta, pacote, primeiro braço, torres)
+##   Nível 2: Olhos no Escuro (furtividade: Olhudos, Aranhas de Meia, 3 pilhas nos lugares altos)
+##   Nível 3: A Sombra Debaixo da Cama (chefe: acender luzes, pisão, Trovãozinho)
+
+const Room := preload("res://scripts/room.gd")
+const Player := preload("res://scripts/player.gd")
+const UI := preload("res://scripts/ui.gd")
+const Olhudo := preload("res://scripts/olhudo.gd")
+const Aranha := preload("res://scripts/aranha.gd")
+const Sombra := preload("res://scripts/sombra.gd")
+const Trovao := preload("res://scripts/trovao.gd")
+
+const SHOP := [
+	{"id": "jump2", "icon": "2x", "col": Color("#3ee6e0"), "name": "Braço Mola", "price": 15, "desc": "Pulo duplo! Aperte pular de novo no ar."},
+	{"id": "arm2", "icon": "+1", "col": Color("#ff9f4a"), "name": "Segundo Braço", "price": 25, "desc": "Mais um braço nas costas: golpes com o dobro de força."},
+	{"id": "hook", "icon": "G", "col": Color("#ffd23f"), "name": "Braço Gancho", "price": 20, "desc": "Agarre os ganchos dourados (Usar) e balance até lugares altos."},
+	{"id": "grab", "icon": "P", "col": Color("#b8f5c0"), "name": "Braço Pegador", "price": 20, "desc": "Pegue brinquedos (Usar) e lance nos inimigos (Braço)."},
+	{"id": "heart", "icon": "<3", "col": Color("#ff4d6d"), "name": "Coração Extra", "price": 12, "desc": "+1 coração de vida. Dá pra comprar 2 vezes.", "max": 2},
+	{"id": "magnet", "icon": "M", "col": Color("#c9d3e6"), "name": "Ímã de Moedas", "price": 10, "desc": "As moedas perto de você vêm sozinhas."},
+]
+
+var env: Environment
+var room: Node3D
+var player: CharacterBody3D
+var ui: CanvasLayer
+var cam_pivot: Node3D
+var spring: SpringArm3D
+var camera: Camera3D
+var cam_yaw := 0.0
+var cam_pitch := 0.36
+var last_drag := -99.0
+var drag := {}
+var shake := 0.0
+
+var coins: Array = []
+var coin_mesh: CylinderMesh
+var coin_mat: StandardMaterial3D
+var parts: Array = []
+var towers: Array = []
+var debris: Array = []
+var grabs: Array = []
+var hold_obj = null
+var rings: Array = []
+var pilhas: Array = []
+var hearts_up: Array = []
+var olhudos: Array = []
+var spiders: Array = []
+var minions: Array = []
+var boss: Node3D
+var trovao: Node3D
+var markers: Array[MeshInstance3D] = []
+var marker_pts: Array = []
+var pkg: Node3D
+var pkg_lid: Node3D
+var pkg_s := {"y": 6.0, "vy": 0.0, "landed": false, "lid_v": null, "pos": Vector3(0.5, 0, 1.2)}
+var beam: MeshInstance3D
+var beam_m: StandardMaterial3D
+var slam_ring: MeshInstance3D
+var slam_m: StandardMaterial3D
+var inter: Array = []
+var once := {}
+var timers: Array = []
+var dq: Array = []
+var d_cur = null
+var d_t := 0.0
+var sneak_toggle := false
+var shop_prev := "explore"
+var shop_return: Callable
+var pow_cb: Callable
+var tv_t := 0.0
+var tv_cd := 0.0
+var tv_shown := false
+var door_talk_cd := 0.0
+var hint_cd := 0.0
+var alarm_lvl := 0
+var stats := {"found": 0, "foes": 0, "takedowns": 0}
+var arm_alt := 0
+var lamp_t := {"L1": 0.0, "L2": 0.0, "L3": 0.0}
+var lamp_cd := {"L1": 0.0, "L2": 0.0, "L3": 0.0}
+var ambient_k := 1.0
+var test_move := Vector2.ZERO   # usado só pelo teste automático
+
+
+func _ready() -> void:
+	G.main = self
+	G.boxes.clear()
+	G.level = 0
+	G.phase = "menu"
+	G.coins = 0
+	G.xp = 0
+	G.hero_lv = 1
+	G.max_hearts = 5
+	G.hearts = 5
+	G.has_arm = false
+	G.up = {}
+	G.time = 0.0
+	_input_map()
+	_environment()
+	room = Room.new()
+	add_child(room)
+	G.room = room
+	player = Player.new()
+	add_child(player)
+	G.player = player
+	player.global_position = Vector3(-1.5, 0, 2.6)
+	_camera()
+	ui = UI.new()
+	add_child(ui)
+	G.ui = ui
+	ui.start_pressed.connect(start_game)
+	ui.look_changed.connect(func(): player.apply_look())
+	_objects()
+	_enemies()
+	_interactions()
+	apply_quality()
+	room.set_lamp("L1", true, 0.5)
+	Sfx.music("")
+
+
+# ---------------------------------------------------------------- controles
+func _key(action: String, keys: Array, pads := [], axes := []) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action, 0.2)
+	for k in keys:
+		var e := InputEventKey.new()
+		e.physical_keycode = k
+		InputMap.action_add_event(action, e)
+	for b in pads:
+		var j := InputEventJoypadButton.new()
+		j.button_index = b
+		InputMap.action_add_event(action, j)
+	for a in axes:
+		var m := InputEventJoypadMotion.new()
+		m.axis = a[0]
+		m.axis_value = a[1]
+		InputMap.action_add_event(action, m)
+
+
+func _input_map() -> void:
+	_key("frente", [KEY_W, KEY_UP], [], [[JOY_AXIS_LEFT_Y, -1.0]])
+	_key("tras", [KEY_S, KEY_DOWN], [], [[JOY_AXIS_LEFT_Y, 1.0]])
+	_key("esquerda", [KEY_A, KEY_LEFT], [], [[JOY_AXIS_LEFT_X, -1.0]])
+	_key("direita", [KEY_D, KEY_RIGHT], [], [[JOY_AXIS_LEFT_X, 1.0]])
+	_key("cam_esq", [], [], [[JOY_AXIS_RIGHT_X, -1.0]])
+	_key("cam_dir", [], [], [[JOY_AXIS_RIGHT_X, 1.0]])
+	_key("cam_cima", [], [], [[JOY_AXIS_RIGHT_Y, -1.0]])
+	_key("cam_baixo", [], [], [[JOY_AXIS_RIGHT_Y, 1.0]])
+	_key("pular", [KEY_SPACE], [JOY_BUTTON_A])
+	_key("usar", [KEY_E], [JOY_BUTTON_Y])
+	_key("braco", [KEY_J, KEY_F, KEY_K], [JOY_BUTTON_X, JOY_BUTTON_RIGHT_SHOULDER])
+	_key("agachar", [KEY_SHIFT], [JOY_BUTTON_LEFT_SHOULDER])
+	_key("agachar_fixo", [KEY_C], [JOY_BUTTON_B])
+	_key("oficina", [KEY_O], [JOY_BUTTON_BACK])
+	_key("graficos", [KEY_G], [])
+	_key("som", [KEY_M], [])
+	_key("ok", [KEY_ENTER, KEY_KP_ENTER], [JOY_BUTTON_START])
+
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventKey or e is InputEventJoypadButton:
+		if e.is_action_pressed("pular"):
+			if G.phase == "menu":
+				return
+			player.jump_press()
+		if e.is_action_pressed("usar"):
+			interact()
+		if e.is_action_pressed("braco"):
+			attack()
+		if e.is_action_pressed("agachar_fixo"):
+			toggle_sneak()
+		if e.is_action_pressed("oficina"):
+			if G.phase == "shop":
+				close_shop()
+			else:
+				open_shop()
+		if e.is_action_pressed("graficos"):
+			cycle_quality()
+		if e.is_action_pressed("som"):
+			ui._toggle_sound()
+		if e.is_action_pressed("ok"):
+			if G.phase == "menu":
+				start_game()
+			elif G.phase == "letter":
+				letter_ok()
+			elif G.phase == "power":
+				power_ok()
+			elif d_cur != null:
+				next_line()
+	# câmera: arrastar com o mouse ou com o dedo; toque rápido = braço
+	if e is InputEventMouseButton and e.device != InputEvent.DEVICE_ID_EMULATION and e.button_index == MOUSE_BUTTON_LEFT:
+		if e.pressed:
+			drag = {"id": -10, "p": e.position, "s": e.position, "t": G.time}
+		elif drag.get("id", 0) == -10:
+			if e.position.distance_to(drag.s) < 8 and G.time - drag.t < 0.35:
+				attack()
+			drag = {}
+	elif e is InputEventMouseMotion and e.device != InputEvent.DEVICE_ID_EMULATION and drag.get("id", 0) == -10:
+		_rotate_cam(e.relative)
+	elif e is InputEventScreenTouch:
+		if e.pressed and drag.is_empty():
+			drag = {"id": e.index, "p": e.position, "s": e.position, "t": G.time}
+		elif not e.pressed and drag.get("id", -99) == e.index:
+			if e.position.distance_to(drag.s) < 12 and G.time - drag.t < 0.35:
+				attack()
+			drag = {}
+	elif e is InputEventScreenDrag and drag.get("id", -99) == e.index:
+		_rotate_cam(e.relative * 1.3)
+
+
+func _rotate_cam(rel: Vector2) -> void:
+	if G.phase == "menu":
+		return
+	if rel.length() > 1.0:
+		last_drag = G.time
+	cam_yaw -= rel.x * 0.007
+	cam_pitch = clampf(cam_pitch + rel.y * 0.005, -0.1, 1.2)
+
+
+func toggle_sneak() -> void:
+	sneak_toggle = not sneak_toggle
+	ui.set_sneak_btn(sneak_toggle)
+	toast("Agachado: andando escondido" if sneak_toggle else "Em pé", 1.0)
+
+
+# ---------------------------------------------------------------- ambiente e qualidade gráfica
+func _environment() -> void:
+	env = Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("#120c2c")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("#6f5fd0")
+	env.ambient_light_energy = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.1
+	env.tonemap_white = 6.0
+	env.glow_enabled = true
+	env.glow_intensity = 0.7
+	env.glow_bloom = 0.08
+	env.glow_hdr_threshold = 1.0
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	env.set_glow_level(0, 0.0)
+	env.set_glow_level(1, 1.0)
+	env.set_glow_level(2, 0.8)
+	env.set_glow_level(3, 0.5)
+	env.set_glow_level(4, 0.3)
+	env.ssao_radius = 1.2
+	env.ssao_intensity = 2.0
+	env.ssil_radius = 4.0
+	env.ssil_intensity = 0.8
+	env.volumetric_fog_density = 0.018
+	env.volumetric_fog_albedo = Color("#b8c4ff")
+	env.volumetric_fog_emission = Color("#1a1040")
+	env.volumetric_fog_emission_energy = 0.4
+	env.volumetric_fog_anisotropy = 0.5
+	env.volumetric_fog_length = 30.0
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.12
+	env.adjustment_contrast = 1.05
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+
+func apply_quality() -> void:
+	var q := G.quality
+	var fp := RenderingServer.get_current_rendering_method() == "forward_plus"
+	var vp := get_viewport()
+	env.glow_enabled = q != "leve"
+	env.ssao_enabled = fp and q == "alto"
+	env.ssil_enabled = fp and q == "alto"
+	env.volumetric_fog_enabled = fp and q != "leve"
+	env.ambient_light_energy = (0.55 if fp else 0.75) * ambient_k
+	vp.msaa_3d = Viewport.MSAA_4X if q == "alto" else Viewport.MSAA_DISABLED
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if q == "alto" else Viewport.SCREEN_SPACE_AA_FXAA
+	vp.scaling_3d_scale = 1.0 if q == "alto" else (0.85 if q == "medio" else 0.7)
+	vp.positional_shadow_atlas_size = 4096 if q == "alto" else (2048 if q == "medio" else 1024)
+	RenderingServer.directional_shadow_atlas_set_size(4096 if q == "alto" else (2048 if q == "medio" else 1024), true)
+	for id in room.lamps:
+		(room.lamps[id].light as OmniLight3D).shadow_enabled = q != "leve"
+	room.dust.emitting = q != "leve"
+	room.dust.visible = q != "leve"
+	ui.set_quality_label(q)
+
+
+func cycle_quality() -> void:
+	G.quality = {"alto": "medio", "medio": "leve", "leve": "alto"}[G.quality]
+	G.save_quality()
+	apply_quality()
+	toast({"alto": "Gráficos: ALTO", "medio": "Gráficos: MÉDIO", "leve": "Gráficos: LEVE (mais rápido)"}[G.quality], 1.6)
+
+
+func dark_room(k: float, purple := false) -> void:
+	ambient_k = k
+	var fp := RenderingServer.get_current_rendering_method() == "forward_plus"
+	env.ambient_light_energy = (0.55 if fp else 0.75) * k
+	env.ambient_light_color = Color("#6a4ab8") if purple else Color("#6f5fd0")
+	room.moon.light_energy = 1.6 * clampf(k * 1.1, 0.5, 1.2)
+
+
+# ---------------------------------------------------------------- câmera
+func _camera() -> void:
+	cam_pivot = Node3D.new()
+	cam_pivot.top_level = true
+	add_child(cam_pivot)
+	spring = SpringArm3D.new()
+	var sh := SphereShape3D.new()
+	sh.radius = 0.3
+	spring.shape = sh
+	spring.spring_length = 6.4
+	spring.margin = 0.15
+	spring.collision_mask = 1
+	spring.add_excluded_object(player.get_rid())
+	cam_pivot.add_child(spring)
+	camera = Camera3D.new()
+	camera.fov = 58
+	camera.near = 0.08
+	camera.far = 80
+	spring.add_child(camera)
+	camera.current = true
+
+
+func _update_camera(dt: float) -> void:
+	var pp := player.global_position
+	if G.phase == "menu":
+		# na criação do herói: câmera de frente, mostrando o personagem à direita
+		var a := -0.45 + sin(G.time * 0.4) * 0.12
+		player.yaw = a
+		player.body.rotation.y = a
+		var narrow := get_viewport().get_visible_rect().size.aspect() < 1.0
+		var d := 4.6 if narrow else 3.8
+		var cp := Vector3(pp.x + sin(a) * d, 2.6 if narrow else 1.9, pp.z + cos(a) * d)
+		var tgt := Vector3(pp.x, 0.4 if narrow else 1.2, pp.z)
+		if not narrow:
+			var rx := cos(a)
+			var rz := -sin(a)
+			tgt.x -= rx * 1.3
+			tgt.z -= rz * 1.3
+		spring.spring_length = 0.0
+		cam_pivot.global_position = cp
+		cam_pivot.look_at(tgt)
+		cam_pivot.rotation.z = 0.0
+		return
+	var aspect := get_viewport().get_visible_rect().size.aspect()
+	var dist := 8.0 if aspect < 1.0 else 6.4
+	var tgt2 := Vector3(pp.x, pp.y + 1.5, pp.z)
+	var rs := Vector2(Input.get_axis("cam_esq", "cam_dir"), Input.get_axis("cam_cima", "cam_baixo"))
+	if rs.length() > 0.15:
+		cam_yaw -= rs.x * dt * 2.6
+		cam_pitch = clampf(cam_pitch + rs.y * dt * 1.6, -0.1, 1.2)
+		last_drag = G.time
+	# perto da parede, gira a câmera devagar para o meio do quarto (se ninguém estiver mexendo nela)
+	var want := tgt2 + Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch)) * dist
+	var cx := clampf(want.x, -G.RX + 0.35, G.RX - 0.35)
+	var cz := clampf(want.z, -G.RZ + 0.35, G.RZ - 0.35)
+	var squeezed := Vector2(cx - tgt2.x, cz - tgt2.z).length() / maxf(0.01, Vector2(want.x - tgt2.x, want.z - tgt2.z).length())
+	if squeezed < 0.7 and G.time - last_drag > 2.5 and not G.paused():
+		var cy := atan2(-pp.x * 0.6, -pp.z * 0.6 + 1.0)
+		cam_yaw = G.lerp_ang(cam_yaw, cy, dt * 0.9)
+	spring.spring_length = lerpf(spring.spring_length, dist, minf(1.0, dt * 4.0))
+	cam_pivot.global_position = cam_pivot.global_position.lerp(tgt2, minf(1.0, dt * 10.0))
+	cam_pivot.rotation = Vector3(-cam_pitch, cam_yaw, 0)
+	if shake > 0.0:
+		shake -= dt
+		cam_pivot.global_position += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.4
+	player.cam_yaw = cam_yaw
+
+
+# ---------------------------------------------------------------- objetos do jogo
+func _objects() -> void:
+	coin_mesh = U.cyl(0.24, 0.24, 0.07, 24)
+	coin_mat = U.mat(Color("#ffc93c"), 0.22, 0.8)
+	coin_mat.emission_enabled = true
+	coin_mat.emission = Color("#d99a00")
+	coin_mat.emission_energy_multiplier = 0.5
+	# moedas iniciais: chão e uma trilha pelos lugares altos ensinando o caminho
+	for p in [[0,0,3.6],[-1.5,0,-0.6],[2.2,0,-1.8],[-6.8,0,3.6],[5.2,0,-2],[1.6,0,5.2],[-4.5,0,1.5],[4.8,0,2.6],
+			[-5.6,1,-5.4],[-4.4,1,-5.4],[-3.3,1,-5.4],[-7.9,1.03,-6.2],[-2.2,2.03,-5.5],[-3.0,3.12,-6.5],[-0.9,4.32,-6.3],[0.7,4.32,-6.3],
+			[-6.6,2.64,-6.6],[-5.4,2.64,-6.6],[7.6,1.2,1.4],[8.5,2.0,2.0],[8.6,3.07,4.3],[8.6,4.37,1.6],[8.6,4.37,-0.2],[8.5,3.3,-5.5],[8.5,3.3,-4.3],
+			[-0.5,2.6,6.6],[0.4,2.6,6.6],[-1.4,2.6,6.6],[6.75,0.75,0.9],[3.7,1.3,-6.2],[8.5,0.75,-5.6],[-3.3,0.7,5.5]]:
+		spawn_coin(p[0], p[1], p[2])
+	# torres de blocos (treino do nível 1): blocos com física de verdade
+	for p in [[1.8, 3.0], [3.4, 0.2], [-2.2, 2.4]]:
+		var cubes: Array = []
+		var cols := [Color("#ff5d5d"), Color("#ffd23f"), Color("#4d8dff")]
+		for i in 3:
+			var rb := _toy_block(cols[i], 0.5)
+			rb.global_position = Vector3(p[0] + randf_range(-0.05, 0.05), 0.25 + i * 0.5, p[1])
+			rb.rotation.y = randf_range(-0.4, 0.4)
+			rb.freeze = true
+			cubes.append(rb)
+		towers.append({"pos": Vector3(p[0], 0, p[1]), "cubes": cubes, "alive": true, "r": 0.4})
+	# pacote
+	pkg = Node3D.new()
+	add_child(pkg)
+	pkg.visible = false
+	var card := U.mat(Color("#c99a62"), 0.85)
+	var rib := U.glow(Color("#3ee6e0"), 1.5)
+	U.add(pkg, U.rbox(0.9, 0.75, 0.9), card, Vector3(0, 0.375, 0))
+	U.add(pkg, U.rbox(0.92, 0.77, 0.14), rib, Vector3(0, 0.375, 0))
+	U.add(pkg, U.rbox(0.14, 0.77, 0.92), rib, Vector3(0, 0.375, 0))
+	pkg_lid = Node3D.new()
+	pkg_lid.position.y = 0.75
+	pkg.add_child(pkg_lid)
+	U.add(pkg_lid, U.rbox(0.98, 0.16, 0.98), card, Vector3(0, 0.08, 0))
+	U.add(pkg_lid, U.rbox(1, 0.17, 0.14), rib, Vector3(0, 0.08, 0))
+	U.add(pkg_lid, U.rbox(0.14, 0.17, 1), rib, Vector3(0, 0.08, 0))
+	for s in [-1, 1]:
+		var bow := U.add(pkg_lid, U.torus(0.13, 0.05), rib, Vector3(s * 0.1, 0.25, 0))
+		bow.rotation = Vector3(PI / 2, s * 0.6, 0)
+	pkg.position = pkg_s.pos
+	beam_m = U.additive(Color("#3ee6e0"), 0.0)
+	beam = U.add(self, U.cyl(0.5, 0.5, 5, 24), beam_m, Vector3(0.5, 2.5, 1.2), false)
+	# brinquedos para pegar e lançar (Braço Pegador)
+	_make_grab("bloco", -1.8, 4.6, Color("#ff5d5d"))
+	_make_grab("bloco", -1.1, 5.0, Color("#4d8dff"))
+	_make_grab("bloco", 5.6, -3.2, Color("#2ecc71"))
+	_make_grab("bola", 1.6, -2.8, Color.WHITE)
+	_make_grab("bloco", -6.2, -1.8, Color("#ffd23f"))
+	_make_grab("travesseiro", -5, 2.6, Color("#ff9ad5"))
+	_make_grab("bloco", 6.2, 4.8, Color("#8a4dff"))
+	# trilha de 10 ganchos dourados no teto
+	var ring_m := U.glow(Color("#ffd23f"), 1.4)
+	ring_m.metallic = 0.8
+	ring_m.roughness = 0.25
+	var rod_m := U.metal(Color("#8a7a5a"), 0.35)
+	for p in [[-0.5, 4.5], [-3.0, 2.0], [-4.8, -1.2], [-5.6, -4.2], [-1.0, -3.6], [1.8, -1.8], [4.2, -0.6], [6.4, -3.0], [6.6, 1.4], [3.6, 3.2]]:
+		var g := Node3D.new()
+		g.position = Vector3(p[0], 5.55, p[1])
+		add_child(g)
+		var tor := U.add(g, U.torus(0.32, 0.07), ring_m)
+		tor.rotation.x = PI / 2
+		U.add(g, U.cyl(0.025, 0.025, G.WH - 5.55, 6), rod_m, Vector3(0, (G.WH - 5.55) / 2, 0))
+		var gl := U.glow_sprite(g, Color("#ffd23f"), 1.0)
+		gl.modulate.a = 0.35
+		rings.append({"g": g, "pos": g.position, "glow": gl})
+	# moedas no caminho entre ganchos (só alcança balançando)
+	for ab in [[0, 1], [1, 2], [2, 3], [5, 6], [6, 7], [8, 9], [9, 0]]:
+		var A: Vector3 = rings[ab[0]].pos
+		var Bp: Vector3 = rings[ab[1]].pos
+		spawn_coin((A.x + Bp.x) / 2, 2.75, (A.z + Bp.z) / 2)
+	# pilhas (nível 2)
+	for p in [[-0.1, 4.32, -6.4], [-6.3, 2.64, -6.7], [8.55, 3.3, -4.9]]:
+		var g := Node3D.new()
+		g.position = Vector3(p[0], p[1] + 0.45, p[2])
+		add_child(g)
+		g.visible = false
+		U.add(g, U.cyl(0.16, 0.16, 0.5, 16), U.glow(Color("#5dff7a"), 1.2))
+		U.add(g, U.cyl(0.165, 0.165, 0.12, 16), U.mat(Color("#1d1442")), Vector3(0, -0.2, 0))
+		U.add(g, U.cyl(0.06, 0.06, 0.08, 10), U.metal(Color("#dddddd")), Vector3(0, 0.29, 0))
+		var l := OmniLight3D.new()
+		l.light_color = Color("#5dff7a")
+		l.light_energy = 1.0
+		l.omni_range = 3.0
+		g.add_child(l)
+		U.glow_sprite(g, Color("#5dff7a"), 1.4)
+		pilhas.append({"g": g, "pos": Vector3(p[0], p[1], p[2]), "got": false, "base": p[1] + 0.45})
+	# marcadores de objetivo
+	for i in 4:
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.2
+		cone.bottom_radius = 0.0
+		cone.height = 0.42
+		cone.radial_segments = 4
+		var m := U.add(self, cone, U.unshaded(Color("#ffd23f")), Vector3.ZERO, false)
+		m.visible = false
+		markers.append(m)
+	# círculo do pisão da Sombra
+	slam_m = U.unshaded(Color("#ff3d7f"), 0.0)
+	slam_ring = MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 2.7
+	tm.outer_radius = 3.0
+	slam_ring.mesh = tm
+	slam_ring.material_override = slam_m
+	slam_ring.scale = Vector3(1, 0.03, 1)
+	slam_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(slam_ring)
+
+
+func _toy_block(col: Color, size: float) -> RigidBody3D:
+	var rb := RigidBody3D.new()
+	rb.collision_layer = 2
+	rb.collision_mask = 3
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3.ONE * size
+	cs.shape = bs
+	rb.add_child(cs)
+	rb.mass = 0.4
+	var pmat := PhysicsMaterial.new()
+	pmat.bounce = 0.25
+	pmat.friction = 0.8
+	rb.physics_material_override = pmat
+	var m := U.plastic(col)
+	U.add(rb, U.rbox(size, size, size), m)
+	add_child(rb)
+	return rb
+
+
+func _make_grab(kind: String, x: float, z: float, col: Color) -> void:
+	var rb := RigidBody3D.new()
+	rb.collision_layer = 2
+	rb.collision_mask = 3
+	var cs := CollisionShape3D.new()
+	var r := 0.25
+	if kind == "bloco":
+		var bs := BoxShape3D.new()
+		bs.size = Vector3.ONE * 0.42
+		cs.shape = bs
+		var m := U.plastic(col)
+		var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+		img.fill(col)
+		img.fill_rect(Rect2i(8, 8, 48, 48), col.lightened(0.25))
+		img.fill_rect(Rect2i(14, 14, 36, 36), col)
+		img.generate_mipmaps()
+		m.albedo_texture = ImageTexture.create_from_image(img)
+		U.add(rb, U.rbox(0.42, 0.42, 0.42), m)
+	elif kind == "bola":
+		var ss := SphereShape3D.new()
+		ss.radius = 0.27
+		cs.shape = ss
+		r = 0.27
+		var m2 := U.plastic(Color.WHITE)
+		var img2 := Image.create(64, 32, false, Image.FORMAT_RGBA8)
+		img2.fill(Color.WHITE)
+		for i in 5:
+			img2.fill_rect(Rect2i(i * 13 + 2, (i % 2) * 14 + 4, 9, 9), Color("#1d1442"))
+		img2.generate_mipmaps()
+		m2.albedo_texture = ImageTexture.create_from_image(img2)
+		U.add(rb, U.sph(0.27, 20, 14), m2)
+	else:
+		var bs2 := BoxShape3D.new()
+		bs2.size = Vector3(0.6, 0.22, 0.45)
+		cs.shape = bs2
+		r = 0.2
+		var pil := U.add(rb, U.sph(0.3, 16, 10), U.fabric(col))
+		pil.scale = Vector3(1, 0.38, 0.75)
+	rb.add_child(cs)
+	rb.mass = 0.5
+	var pmat := PhysicsMaterial.new()
+	pmat.bounce = 0.5 if kind == "bola" else 0.2
+	rb.physics_material_override = pmat
+	add_child(rb)
+	rb.global_position = Vector3(x, r + 0.02, z)
+	grabs.append({"rb": rb, "kind": kind, "r": r, "state": "idle", "pos": rb.global_position, "fly_t": 0.0})
+
+
+func spawn_coin(x: float, y: float, z: float, pop := false) -> void:
+	var g := Node3D.new()
+	add_child(g)
+	var m := U.add(g, coin_mesh, coin_mat)
+	m.rotation.x = PI / 2
+	g.position = Vector3(x, y + 0.5, z)
+	var vel = null
+	if pop:
+		vel = Vector3(randf_range(-2.5, 2.5), randf_range(4, 6), randf_range(-2.5, 2.5))
+	coins.append({"g": g, "base": y + 0.5, "ph": randf() * 6.0, "vel": vel, "age": 0.0})
+
+
+func burst(p: Vector3, col: Color, n: int, spd: float) -> void:
+	var m := U.glow(col, 2.0)
+	var mesh := U.sph(0.08, 6, 4)
+	for i in n:
+		var s := U.add(self, mesh, m, p, false)
+		parts.append({"m": s, "v": Vector3(randf_range(-1, 1), randf_range(0.2, 1.4), randf_range(-1, 1)) * spd, "life": randf_range(0.4, 0.8)})
+
+
+func spawn_heart(x: float, z: float) -> void:
+	var g := Node3D.new()
+	add_child(g)
+	g.position = Vector3(x, 0.7, z)
+	var hm := U.glow(Color("#ff4d6d"), 1.2)
+	for s in [-1, 1]:
+		U.add(g, U.sph(0.16, 12, 10), hm, Vector3(s * 0.11, 0.06, 0))
+	var tip := U.add(g, U.rbox(0.22, 0.22, 0.18), hm, Vector3(0, -0.08, 0))
+	tip.rotation.z = PI / 4
+	hearts_up.append({"g": g, "t": 0.0})
+
+
+# ---------------------------------------------------------------- inimigos
+func _enemies() -> void:
+	var routes := [
+		[[[-2.2, -1.8], [3.6, -1.8], [3.6, 3.8], [-2.2, 3.8]], Color("#ff9ad5")],
+		[[[-7.6, -3.6], [-7.6, 4.8], [-4.6, 4.8], [-4.6, -3.6]], Color("#9ef0c8")],
+		[[[5.6, -4.4], [5.6, 4.6], [3.4, 4.6], [5.6, 4.6]], Color("#ffb36b")],
+	]
+	for r in routes:
+		var o: Node3D = Olhudo.new()
+		add_child(o)
+		o.setup(r[0], r[1])
+		olhudos.append(o)
+	boss = Sombra.new()
+	add_child(boss)
+	boss.setup(1.0, true)
+	boss.visible = false
+	trovao = Trovao.new()
+	add_child(trovao)
+	trovao.setup()
+
+
+func spawn_spider(x: float, z: float) -> void:
+	if spiders.size() >= 5:
+		return
+	var s: Node3D = Aranha.new()
+	add_child(s)
+	s.setup(x, z)
+	spiders.append(s)
+
+
+func kill_spider(s: Node3D, silent := false) -> void:
+	if not silent:
+		burst(Vector3(s.pos.x, 0.4, s.pos.z), Color("#ff4d6d"), 12, 3.0)
+		spawn_coin(s.pos.x, 0, s.pos.z, true)
+		add_xp(8)
+		Sfx.play("chomp")
+		stats.foes += 1
+		if randf() < 0.25 and G.hearts < G.max_hearts:
+			spawn_heart(s.pos.x, s.pos.z)
+		once_toast("spiderTxt", "Aranha de Meia derrotada!")
+	spiders.erase(s)
+	s.queue_free()
+
+
+func spawn_minion() -> void:
+	if minions.size() >= 3:
+		return
+	var m: Node3D = Sombra.new()
+	add_child(m)
+	m.setup(0.38, false)
+	m.pos = boss.pos + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1))
+	m.t = 0.0
+	minions.append(m)
+	Sfx.play("pop")
+
+
+func kill_minion(m: Node3D, silent := false) -> void:
+	if not silent:
+		burst(Vector3(m.pos.x, 0.6, m.pos.z), Color("#8a4dff"), 10, 3.0)
+		spawn_coin(m.pos.x, 0, m.pos.z, true)
+		add_xp(5)
+		if randf() < 0.3 and G.hearts < G.max_hearts:
+			spawn_heart(m.pos.x, m.pos.z)
+	minions.erase(m)
+	m.queue_free()
+
+
+func on_alert() -> void:
+	if not once.has("alertTxt"):
+		once["alertTxt"] = 1
+		clear_talk()
+		say("Olhudo", "ACHEI VOCÊ! Aranhas, venham!", 2.2)
+	spawn_spider(-7.9, -5.2)
+	after(0.6, func(): spawn_spider(-7.6, -5.0))
+
+
+# ---------------------------------------------------------------- mensagens e falas
+func toast(t: String, dur := 1.8) -> void:
+	ui.toast(t, dur)
+
+
+func flash(c: Color, a := 0.6) -> void:
+	ui.flash(c, a)
+
+
+func once_toast(key: String, t: String) -> void:
+	if once.has(key):
+		return
+	once[key] = 1
+	toast(t)
+
+
+func once_xp(key: String, n: int) -> void:
+	if once.has(key):
+		return
+	once[key] = 1
+	add_xp(n)
+
+
+func once_say(key: String, who: String, text: String, dur := 0.0) -> void:
+	if once.has(key):
+		return
+	once[key] = 1
+	say(who, text, dur)
+
+
+func say(who: String, text: String, dur := 0.0, fn := Callable()) -> void:
+	dq.append({"who": who, "text": text, "dur": dur if dur > 0.0 else maxf(2.4, text.length() * 0.065), "fn": fn})
+
+
+func say_idle(who: String, text: String, dur := 0.0) -> void:
+	if d_cur == null and dq.is_empty():
+		say(who, text, dur)
+
+
+func clear_talk() -> void:
+	for i in range(dq.size() - 1, -1, -1):
+		if not (dq[i].fn as Callable).is_valid():
+			dq.remove_at(i)
+	if d_cur != null and not (d_cur.fn as Callable).is_valid():
+		next_line()
+
+
+func next_line() -> void:
+	var c = d_cur
+	d_cur = null
+	ui.hide_dialog()
+	if c != null and (c.fn as Callable).is_valid():
+		c.fn.call()
+
+
+func _update_dialog(dt: float) -> void:
+	if d_cur == null and not dq.is_empty():
+		d_cur = dq.pop_front()
+		var nm: String = G.hero.name
+		ui.show_dialog(String(d_cur.who).replace("{n}", nm), String(d_cur.text).replace("{n}", nm))
+		d_t = d_cur.dur
+	if d_cur != null:
+		d_t -= dt
+		if d_t <= 0.0:
+			next_line()
+
+
+func after(s: float, fn: Callable) -> void:
+	timers.append({"t": s, "fn": fn})
+
+
+# ---------------------------------------------------------------- moedas, XP e nível do herói
+func hud() -> void:
+	ui.hud()
+
+
+func gain_coins(n: int) -> void:
+	G.coins += n
+	hud()
+
+
+func add_xp(n: int) -> void:
+	G.xp += n
+	while G.hero_lv + 1 < G.LVXP.size() and G.xp >= G.LVXP[G.hero_lv + 1]:
+		G.hero_lv += 1
+		_level_up()
+	hud()
+
+
+func _level_up() -> void:
+	var perk := "Vida cheia!"
+	if G.hero_lv in [3, 5, 7]:
+		G.max_hearts += 1
+		perk = "+1 coração e vida cheia!"
+	G.hearts = G.max_hearts
+	Sfx.play("levelup")
+	burst(player.global_position + Vector3(0, 1.5, 0), Color("#3ee6e0"), 24, 4.0)
+	ui.banner("SUBIU DE NÍVEL!", "Nível %d" % G.hero_lv, 2.4)
+	after(1.2, func(): toast(perk, 2.2))
+	hud()
+
+
+func found(label: String, n: int, x: float, y: float, z: float) -> void:
+	stats.found += 1
+	for i in n:
+		spawn_coin(x + randf_range(-0.3, 0.3), y, z + randf_range(-0.3, 0.3), true)
+	add_xp(6)
+	if label != "":
+		toast(label)
+
+
+# ---------------------------------------------------------------- Oficina do Braço (loja)
+func shop_owned(it: Dictionary) -> bool:
+	if it.has("max"):
+		return G.owned(it.id) >= it.max
+	return G.owned(it.id) > 0
+
+
+func open_shop(ret := Callable()) -> void:
+	if G.paused() and G.phase != "lvlcard":
+		return
+	if not ret.is_valid() and (G.phase == "fight" or alarm_lvl > 0):
+		toast("Agora não! Fuja ou lute primeiro.")
+		return
+	if not ret.is_valid() and not G.phase in ["explore", "training", "stealth", "free", "package", "explore2"]:
+		return
+	shop_prev = G.phase
+	shop_return = ret
+	G.phase = "shop"
+	ui.render_shop(SHOP)
+	ui.show_modal("shop")
+
+
+func close_shop() -> void:
+	ui.show_modal("shop", false)
+	if shop_return.is_valid():
+		var f := shop_return
+		shop_return = Callable()
+		f.call()
+	else:
+		G.phase = shop_prev
+
+
+func buy(id: String) -> void:
+	var it: Dictionary = {}
+	for s in SHOP:
+		if s.id == id:
+			it = s
+	if it.is_empty() or shop_owned(it) or G.coins < it.price:
+		return
+	G.coins -= it.price
+	G.up[id] = G.owned(id) + 1
+	Sfx.play("buy")
+	if id == "heart":
+		G.max_hearts += 1
+		G.hearts = G.max_hearts
+	apply_upgrades(id)
+	ui.render_shop(SHOP)
+	hud()
+
+
+func apply_upgrades(new_id := "") -> void:
+	player.arm1.visible = G.has_arm
+	player.arm2.visible = G.has_arm and G.owned("arm2") > 0
+	player.armh.visible = G.has_arm and G.owned("hook") > 0
+	player.armg.visible = G.has_arm and G.owned("grab") > 0
+	var map := {"arm2": player.arm2, "hook": player.armh, "grab": player.armg}
+	if map.has(new_id):
+		map[new_id].spawn = 0.0
+	if new_id != "":
+		burst(player.global_position + Vector3(0, 1.5, 0), Color("#ffd23f"), 16, 3.0)
+
+
+func arm_count() -> int:
+	var n := 0
+	for a in [player.arm1, player.arm2, player.armh, player.armg]:
+		if a.visible:
+			n += 1
+	return n
+
+
+# ---------------------------------------------------------------- interação (botão Usar / tecla E)
+func _interactions() -> void:
+	var R = room
+	inter = [
+		{"pos": Vector3(7.2, 0, 0.5), "label": "Ler a carta", "can": func(): return G.phase == "explore", "act": read_letter},
+		{"pos": pkg_s.pos, "label": "Abrir o pacote", "can": func(): return G.phase == "package" and pkg_s.landed, "act": open_package},
+		{"pos": Vector3(7.2, 0, -0.2), "label": "Acender a luminária", "can": func(): return _lamp_can("L1"), "act": func(): lamp_on("L1")},
+		{"pos": Vector3(4.35, 0, -5.5), "label": "Acender o abajur", "can": func(): return _lamp_can("L2"), "act": func(): lamp_on("L2")},
+		{"pos": Vector3(-8.3, 0, 1.4), "label": "Ligar a luz do teto", "can": func(): return _lamp_can("L3"), "act": func(): lamp_on("L3")},
+		{"pos": Vector3(7.4, 0, -4.9), "label": "Ligar a TV", "can": func(): return R.tv_mode == 0 and tv_cd <= 0.0 and G.phase != "fight", "act": tv_on},
+		{"pos": Vector3(-7.9, 0, -5.1), "label": "Abrir a caixa de brinquedos", "can": func(): return not once.has("chest") and G.level >= 1 and not G.phase in G.COMBAT, "act": func():
+			once["chest"] = 1
+			Sfx.play("door")
+			R.chest_open = 1.0
+			found("Caixa de brinquedos: moedas!", 3, -7.9, 1.0, -5.6)
+			say("{n}", "Meus brinquedos antigos... e umas moedas!", 2.5)},
+		{"pos": Vector3(-0.1, 0, -5.2), "label": "Abrir o armário", "can": func(): return not once.has("arm") and G.level >= 1 and G.phase != "fight", "act": func():
+			once["arm"] = 1
+			Sfx.play("door")
+			for d in R.arm_doors:
+				d.want = 1.0
+			found("Armário: moedas escondidas!", 3, -0.1, 0, -5.3)
+			after(3.0, func():
+				for d in R.arm_doors:
+					d.want = 0.0)},
+		{"pos": Vector3(3.7, 0, -5.3), "label": "Abrir a gaveta", "can": func(): return not once.has("drw") and G.level >= 1 and G.phase != "fight", "act": func():
+			once["drw"] = 1
+			Sfx.play("door")
+			R.drawer_out = 1.0
+			found("Gaveta: 2 moedas", 2, 3.7, 0, -5.2)},
+		{"pos": Vector3(7.1, 0, 1.9), "label": "Abrir a gaveta da escrivaninha", "can": func(): return not once.has("ddr") and G.level >= 1 and G.phase != "fight", "act": func():
+			once["ddr"] = 1
+			Sfx.play("door")
+			R.desk_drawer_out = 1.0
+			found("Gaveta da escrivaninha: moedas!", 2, 7.1, 0, 1.9)
+			say("{n}", "Meus desenhos de robô! Eu sempre quis ter braços assim.", 3.0)},
+		{"pos": Vector3(-6.0, 2.64, -6.5), "r": 1.6, "label": "Espiar atrás do quadro", "can": func(): return not once.has("quadro") and G.phase != "fight", "act": func():
+			once["quadro"] = 1
+			Sfx.play("door")
+			R.quadro_tilt = 1.0
+			found("Esconderijo secreto atrás do quadro!", 6, -6.0, 2.64, -6.3)
+			add_xp(15)},
+		{"pos": Vector3(7.3, 0, 1.35), "label": "Girar o globo", "can": func(): return G.phase != "fight" and R.globe_spin < 2.0, "act": func():
+			R.globe_spin = 14.0
+			Sfx.play("whoosh")
+			if not once.has("globe"):
+				once["globe"] = 1
+				found("", 1, 7.4, 0, 1.35)},
+		{"pos": Vector3(7.3, 0, -1.2), "label": "Olhar pela janela", "can": func(): return not G.phase in G.COMBAT and door_talk_cd <= 0.0, "act": func():
+			door_talk_cd = 6.0
+			once_xp("win", 5)
+			say("{n}", "A cidade lá fora... parece que tem mais medos me esperando." if G.level >= 3 else "A cidade toda está dormindo. Só eu acordado...", 3.0)},
+		{"pos": Vector3(-5.4, 1, -5.6), "r": 1.5, "label": "Abraçar o coelho de pelúcia", "can": func(): return not once.has("bun%d" % G.level) and G.hearts < G.max_hearts and G.phase != "fight", "act": func():
+			once["bun%d" % G.level] = 1
+			G.hearts = mini(G.max_hearts, G.hearts + 2)
+			hud()
+			Sfx.play("magic")
+			burst(Vector3(-5.6, 2, -6.3), Color("#ff9ad5"), 14, 2.0)
+			toast("Abraço de coelho: +2 corações")},
+		{"pos": Vector3(-8.2, 0, 3.5), "label": "Sair do quarto", "can": func(): return door_talk_cd <= 0.0 or G.phase == "free", "act": func():
+			if G.phase == "free":
+				exit_room()
+				return
+			door_talk_cd = 5.0
+			say("{n}", "Ainda não... tem alguma coisa estranha acontecendo aqui no quarto." if G.level < 3 else "Primeiro eu preciso enfrentar a Sombra!", 3.0)},
+	]
+
+
+func _lamp_can(id: String) -> bool:
+	return G.phase == "fight" and boss.state == "chase" and not room.lamps[id].on and lamp_cd[id] <= 0.0
+
+
+func nearest_inter():
+	var pp := player.global_position
+	if player.hang != null:
+		var n = player.next_ring_from(player.hang.ring, 5.2)
+		if n != null:
+			return {"label": "Pular para o próximo gancho", "act": func(): player.start_zip(n)}
+		return {"label": "Soltar do gancho", "act": func(): player.release_hang(false)}
+	var best = null
+	var bd := 99.0
+	for it in inter:
+		if not it.can.call():
+			continue
+		var ip: Vector3 = it.pos
+		var d := Vector2(ip.x - pp.x, ip.z - pp.z).length()
+		if d < it.get("r", 1.9) and absf(pp.y - ip.y) < 1.3 and d < bd:
+			bd = d
+			best = it
+	if G.owned("grab") > 0 and hold_obj == null and G.has_arm:
+		for g in grabs:
+			if g.state != "idle":
+				continue
+			var gp: Vector3 = (g.rb as RigidBody3D).global_position
+			var d2 := Vector2(gp.x - pp.x, gp.z - pp.z).length()
+			if d2 < 1.5 and absf(gp.y - pp.y) < 1.2 and d2 < bd:
+				bd = d2
+				var gg = g
+				var nm: String = "a bola" if g.kind == "bola" else ("o travesseiro" if g.kind == "travesseiro" else "o bloco")
+				best = {"label": "Pegar " + nm, "act": func(): grab_item(gg)}
+	if best != null:
+		return best
+	if G.owned("hook") > 0 and G.has_arm and player.zip == null and player.hang == null:
+		var br = null
+		var rd := 99.0
+		for r in rings:
+			var rp: Vector3 = r.pos
+			var d3 := Vector2(rp.x - pp.x, rp.z - pp.z).length()
+			if d3 < 4.8 and rp.y > pp.y + 2.4 and d3 < rd:
+				rd = d3
+				br = r
+		if br != null:
+			var rr = br
+			return {"label": "Gancho: pendurar", "act": func(): player.start_zip(rr)}
+	return null
+
+
+func interact() -> void:
+	if not G.can_act() and G.phase != "explore":
+		if d_cur != null:
+			next_line()
+		return
+	var it = nearest_inter()
+	if it != null:
+		it.act.call()
+	elif d_cur != null:
+		next_line()
+
+
+# ---------------------------------------------------------------- TV
+func tv_on() -> void:
+	room.tv_mode = 2 if G.level == 1 else 1
+	tv_t = 8.0 if G.level == 1 else 7.0
+	room.tv_light.light_energy = 1.6
+	room.tv_glow.modulate.a = 0.5
+	Sfx.play("pop")
+	if G.level == 1 and not tv_shown:
+		tv_shown = true
+		found("A TV deu moedas?!", 3, 7.4, 0, -4.9)
+	if G.level == 2:
+		Sfx.play("noise")
+		var n := 0
+		for o in olhudos:
+			if o.alive and o.state != "alert" and o.pos.distance_to(player.global_position) < 16:
+				o.investigate(Vector3(6.8, 0, -4.9 + randf_range(-1, 1)), 7.0, true)
+				n += 1
+		if n > 0:
+			toast("Os Olhudos foram ver a TV!")
+			once_say("tvhint", "{n}", "Isso! A TV distrai os Olhudos. Agora é minha chance.", 3.0)
+
+
+func tv_off() -> void:
+	room.tv_mode = 0
+	room.tv_light.light_energy = 0.0
+	room.tv_glow.modulate.a = 0.0
+	tv_cd = 4.0
+
+
+# ---------------------------------------------------------------- pegar e lançar
+func grab_item(g: Dictionary) -> void:
+	hold_obj = g
+	g.state = "held"
+	(g.rb as RigidBody3D).freeze = true
+	player.armg.hold = true
+	Sfx.play("grab")
+	once_toast("grabhint", "Aperte Braço para lançar!")
+
+
+func throw_obj() -> void:
+	var g: Dictionary = hold_obj
+	hold_obj = null
+	player.armg.hold = false
+	g.state = "fly"
+	g.fly_t = 0.0
+	var pp := player.global_position
+	var fx := sin(player.yaw)
+	var fz := cos(player.yaw)
+	var best = null
+	var bd := 14.0
+	for t in targets():
+		if t.kind == "tower":
+			continue
+		var tp: Vector3 = t.pos
+		var dx := tp.x - pp.x
+		var dz := tp.z - pp.z
+		var d := Vector2(dx, dz).length()
+		if d < bd and d > 0.3 and (dx * fx + dz * fz) / d > 0.35:
+			bd = d
+			best = t
+	var rb: RigidBody3D = g.rb
+	var from := rb.global_position
+	var dir: Vector3
+	if best != null:
+		var tp2: Vector3 = best.pos
+		dir = Vector3(tp2.x - from.x, best.y - from.y, tp2.z - from.z)
+		var d2 := dir.length()
+		dir = dir.normalized() * 16.0
+		dir.y += d2 * 0.18
+		player.yaw = atan2(tp2.x - pp.x, tp2.z - pp.z)
+	else:
+		dir = Vector3(fx * 13, 3, fz * 13)
+	rb.freeze = false
+	rb.linear_velocity = dir
+	rb.angular_velocity = Vector3(randf_range(-8, 8), randf_range(-8, 8), randf_range(-8, 8))
+	player.armg.atk_t = 0.0
+	player.armg.hit_done = true
+	Sfx.play("whoosh")
+
+
+func _update_grabs(dt: float) -> void:
+	for g in grabs:
+		var rb: RigidBody3D = g.rb
+		if g.state == "held":
+			rb.global_position = player.armg.claw_world() + Vector3(0, 0.15, 0)
+			rb.rotation.y += dt * 2.0
+		elif g.state == "fly":
+			g.fly_t += dt
+			var p := rb.global_position
+			for t in targets():
+				if t.kind == "tower":
+					continue
+				var tp: Vector3 = t.pos
+				var d: float = Vector3(tp.x, t.y, tp.z).distance_to(p)
+				if d < t.r + g.r + 0.25:
+					hit_target(t, 2, true)
+					rb.linear_velocity = Vector3(-rb.linear_velocity.x * 0.2, 3, -rb.linear_velocity.z * 0.2)
+					g.fly_t = 9.0
+					break
+			if g.fly_t > 0.3 and rb.linear_velocity.length() < 1.0:
+				g.state = "idle"
+				noise_at(p)
+				Sfx.play("block")
+		if rb.global_position.y < -2.0:
+			rb.global_position = Vector3(0, 1, 0)
+			rb.linear_velocity = Vector3.ZERO
+
+
+func noise_at(p: Vector3) -> void:
+	if G.level != 2 or G.phase != "stealth":
+		return
+	for o in olhudos:
+		if o.alive and o.state != "alert" and o.pos.distance_to(p) < 6.0:
+			o.investigate(p, 2.5)
+			Sfx.play("huh")
+
+
+# ---------------------------------------------------------------- história
+func start_game() -> void:
+	if G.phase != "menu":
+		return
+	var nm: String = ui.name_edit.text.strip_edges()
+	G.hero.name = nm if nm != "" else "Tomtom"
+	ui.letter_name.text = "Para %s," % G.hero.name
+	ui.show_game_ui()
+	player.global_position = Vector3(-1.5, 0, 2.6)
+	player.yaw = PI
+	cam_yaw = 0.0
+	cam_pivot.global_position = player.global_position + Vector3(0, 1.5, 0)
+	G.level = 1
+	G.phase = "explore"
+	hud()
+	Sfx.music("calm")
+	ui.banner("NÍVEL 1", "A Carta Misteriosa", 3.0)
+	room.set_lamp("L1", true, 0.5)
+	say("{n}", "Que noite estranha... não consigo dormir.")
+	say("{n}", "Ué? O que é aquilo brilhando na escrivaninha?")
+	ui.set_obj("Descubra o que brilha na escrivaninha. Explore o quarto e pegue moedas!")
+	marker_pts = [room.letter.global_position]
+
+
+func read_letter() -> void:
+	G.phase = "letter"
+	Sfx.play("paper")
+	ui.show_modal("letter")
+	room.letter_light.light_energy = 0.0
+	room.letter_glow.visible = false
+	(room.letter.material_override as StandardMaterial3D).emission_energy_multiplier = 0.0
+	marker_pts = []
+	add_xp(10)
+
+
+func letter_ok() -> void:
+	if G.phase != "letter":
+		return
+	ui.show_modal("letter", false)
+	G.phase = "package"
+	Sfx.play("paper")
+	say("{n}", "\"O que está por vir\"? Que medo...")
+	ui.set_obj("Ouviu isso? Alguma coisa caiu no tapete!")
+	after(1.2, func():
+		pkg.visible = true
+		pkg_s.y = 6.0
+		pkg_s.vy = 0.0)
+
+
+func open_package() -> void:
+	G.phase = "opening"
+	marker_pts = []
+	Sfx.play("magic")
+	pkg_s.lid_v = Vector3(1.5, 7, -0.5)
+	beam_m.albedo_color.a = 0.7
+	flash(Color("#bffcff"), 0.5)
+	say("{n}", "UAU! O que é isso?!", 2.0)
+	after(1.4, func():
+		G.has_arm = true
+		player.backpack.visible = true
+		apply_upgrades()
+		player.arm1.spawn = 0.0
+		burst(Vector3(player.global_position.x, 1.5, player.global_position.z), Color("#3ee6e0"), 22, 4.0)
+		Sfx.play("magic")
+		after(0.8, func():
+			var how := "toque na tela (ou no botão Braço)" if G.touch else "clique ou aperte J"
+			power_modal("Novo poder!", "Braço Mecânico nº 1", "Um braço robótico saiu da mochila e se prendeu nas suas costas. Ele obedece você! Para esticar o braço e acertar as coisas, %s." % how, "Vamos testar!", func():
+				G.phase = "training"
+				ui.set_obj("Teste o braço: derrube as 3 torres de blocos")
+				say("{n}", "Isso é demais! Vou testar nessas torres de blocos.")
+				marker_pts = []
+				for t in towers:
+					marker_pts.append(t.pos + Vector3(0, 1.9, 0)))))
+
+
+func power_modal(t: String, n: String, txt: String, btn: String, cb: Callable) -> void:
+	G.phase = "power"
+	ui.pow_title.text = t
+	ui.pow_name.text = n
+	ui.pow_text.text = txt
+	ui.pow_btn.text = btn
+	pow_cb = cb
+	ui.show_modal("power")
+
+
+func power_ok() -> void:
+	ui.show_modal("power", false)
+	var f := pow_cb
+	pow_cb = Callable()
+	if f.is_valid():
+		f.call()
+
+
+func towers_done() -> void:
+	clear_talk()
+	G.phase = "explore2"
+	marker_pts = []
+	ui.set_obj("")
+	add_xp(10)
+	say("{n}", "Esse braço é incrível! Agora eu posso...")
+	after(2.6, func(): level_card(1))
+
+
+var _lc_n := 1
+
+
+func level_card(n: int) -> void:
+	_lc_n = n
+	G.phase = "lvlcard"
+	Sfx.play("win")
+	Sfx.music("happy")
+	var T := {
+		1: ["Nível 1 completo!", "Você achou a carta, ganhou o primeiro braço mecânico e derrubou as torres.", "Próximo: Nível 2, Olhos no Escuro. Algo apagou as luzes..."],
+		2: ["Nível 2 completo!", "Você recuperou as 3 pilhas sem medo dos Olhudos. Pegou %d de surpresa!" % stats.takedowns, "Próximo: Nível 3, a Sombra Debaixo da Cama."],
+	}
+	ui.lc_title.text = T[n][0]
+	ui.lc_text.text = T[n][1]
+	ui.lc_coins.text = "%d moedas" % G.coins
+	ui.lc_next.text = T[n][2]
+	ui.show_modal("lvlcard")
+
+
+func lvlcard_shop() -> void:
+	ui.show_modal("lvlcard", false)
+	open_shop(func(): _next_level())
+
+
+func lvlcard_go() -> void:
+	ui.show_modal("lvlcard", false)
+	_next_level()
+
+
+func _next_level() -> void:
+	if _lc_n == 1:
+		start_level2()
+	else:
+		start_level3()
+
+
+func _flicker(n_max: int, end_fn: Callable, k := 1.0) -> void:
+	var n := [0]
+	var fl := func(self_ref: Callable):
+		var on: bool = n[0] % 2 == 1
+		for id in ["L1", "L2", "L3"]:
+			if k < 1.0 or id == "L1":
+				room.set_lamp(id, on, 0.6 if k < 1.0 else 0.5)
+		for e in room.under_eyes:
+			e.visible = not on
+		n[0] += 1
+		if n[0] < n_max:
+			after(0.16 + randf() * 0.2, func(): self_ref.call(self_ref))
+		else:
+			end_fn.call()
+	fl.call(fl)
+
+
+func start_level2() -> void:
+	G.level = 2
+	G.phase = "intro"
+	Sfx.music("")
+	if hold_obj != null:
+		hold_obj.state = "idle"
+		(hold_obj.rb as RigidBody3D).freeze = false
+		hold_obj = null
+		player.armg.hold = false
+	ui.banner("NÍVEL 2", "Olhos no Escuro", 3.0)
+	after(1.0, func():
+		Sfx.play("giggle")
+		_flicker(9, blackout2))
+
+
+func blackout2() -> void:
+	clear_talk()
+	for id in ["L1", "L2", "L3"]:
+		room.set_lamp(id, false)
+	dark_room(0.62, true)
+	for e in room.under_eyes:
+		e.visible = true
+	shake = 0.3
+	say("???", "Hehehe... Eu peguei as pilhas de todas as luzes do quarto!", 3.2)
+	say("{n}", "Q-quem está aí?!", 2.0)
+	say("???", "Meus Olhudos estão vigiando. Se eles te virem... hihihi!", 3.4, func():
+		for e in room.under_eyes:
+			e.visible = false
+		Sfx.music("sneak")
+		for p in pilhas:
+			p.g.visible = true
+			burst(p.g.position, Color("#5dff7a"), 12, 2.0)
+		for o in olhudos:
+			o.show_me(true)
+			burst(Vector3(o.pos.x, 1.2, o.pos.z), o.col, 14, 3.0)
+		Sfx.play("pop")
+		spawn_spider(-1, 0)
+		spawn_spider(5, 3)
+		ui.pilhas_box.visible = true
+		_pilhas_hud()
+		G.phase = "stealth"
+		ui.set_obj("Pegue as 3 pilhas nos lugares altos sem ser visto")
+		say("Dica", "Os Olhudos não enxergam lá em cima. Agache (Shift, C ou botão Agachar) para andar escondido e pegue eles por trás!", 5.5)
+		after(6.0, func(): say("Dica", "Pule na cama para ir bem alto! E a TV distrai os Olhudos.", 4.0)))
+
+
+func _pilhas_hud() -> void:
+	var got := []
+	for p in pilhas:
+		got.append(p.got)
+	ui.set_pilhas(got)
+
+
+func pilha_got(p: Dictionary) -> void:
+	p.got = true
+	p.g.visible = false
+	Sfx.play("magic")
+	burst(p.g.position, Color("#5dff7a"), 18, 3.0)
+	add_xp(20)
+	gain_coins(3)
+	_pilhas_hud()
+	var left := 0
+	for q in pilhas:
+		if not q.got:
+			left += 1
+	toast("Pilha! Faltam %d" % left if left > 0 else "Todas as pilhas!")
+	if left == 0:
+		G.phase = "intro"
+		alarm_lvl = 0
+		clear_talk()
+		ui.set_obj("")
+		marker_pts = []
+		ui.set_alarm(0.0)
+		for o in olhudos:
+			if o.alive:
+				burst(Vector3(o.pos.x, 1.2, o.pos.z), Color.WHITE, 14, 3.0)
+				o.alive = false
+				o.show_me(false)
+		for s in spiders.duplicate():
+			kill_spider(s, true)
+		say("{n}", "Peguei todas! Vou colocar de volta nas luzes.", 2.6, func():
+			for id in ["L1", "L2", "L3"]:
+				room.set_lamp(id, true)
+			dark_room(1.0)
+			Sfx.play("light")
+			flash(Color("#fff6c8"), 0.6)
+			say("Olhudos", "Ahh, que claridade! A gente vai dormir...", 2.6, func(): after(1.0, func(): level_card(2))))
+
+
+func start_level3() -> void:
+	G.level = 3
+	G.phase = "intro"
+	ui.pilhas_box.visible = false
+	Sfx.music("")
+	ui.banner("NÍVEL 3", "A Sombra Debaixo da Cama", 3.0)
+	player.global_position = Vector3(0.5, 0, 3.5)
+	player.yaw = PI
+	cam_yaw = 0.0
+	after(2.0, func():
+		Sfx.play("giggle")
+		_flicker(9, blackout3, 0.6))
+
+
+func blackout3() -> void:
+	clear_talk()
+	for id in ["L1", "L2", "L3"]:
+		room.set_lamp(id, false)
+	dark_room(0.55, true)
+	for e in room.under_eyes:
+		e.visible = true
+	say("???", "Hehehe... você acendeu as luzes, mas eu apaguei de novo!", 3.0)
+	say("{n}", "Agora eu sei quem você é. Pode sair daí!", 2.4, func():
+		for e in room.under_eyes:
+			e.visible = false
+		boss.state = "emerge"
+		boss.t = 0.0
+		boss.visible = true
+		Sfx.play("giggle")
+		shake = 0.4)
+	say("Sombra", "Eu sou a Sombra Debaixo da Cama! Eu sou o seu medo do escuro!", 3.4)
+	var ac := arm_count()
+	say("{n}", ("Eu tenho %d braços mecânicos" % ac if ac > 1 else "Eu tenho um braço mecânico") + ". Eu não vou fugir!", 3.0, func():
+		G.phase = "fight"
+		boss.state = "chase"
+		ui.boss_box.visible = true
+		ui.set_boss(1.0)
+		hud()
+		Sfx.music("boss")
+		say("Dica", "A Sombra é forte no escuro. Acenda uma luz com Usar e depois ataque!", 4.0))
+
+
+func lamp_on(id: String) -> void:
+	lamp_t[id] = 6.0
+	room.set_lamp(id, true)
+	Sfx.play("light")
+	flash(Color("#fff6c8"), 0.75)
+	boss.stun = 6.0
+	boss.slam = null
+	for m in minions.duplicate():
+		kill_minion(m)
+	say_idle("{n}", ["Toma essa luz!", "Luz neles!", "Acendi!"].pick_random(), 1.4)
+
+
+func boss_hit(dmg: int) -> void:
+	boss.hp = maxi(0, boss.hp - dmg)
+	boss.flash = 0.25
+	Sfx.play("hit")
+	shake = 0.25
+	burst(boss.global_position, Color("#b88cff"), 16, 5.0)
+	ui.set_boss(float(boss.hp) / boss.max_hp)
+	add_xp(3)
+	if boss.hp <= 0:
+		boss_defeated()
+		return
+	var st := 3 if boss.hp <= 4 else (2 if boss.hp <= 8 else 1)
+	if st > boss.stage:
+		boss.stage = st
+		boss.stun = 0.0
+		for id in ["L1", "L2", "L3"]:
+			room.set_lamp(id, false)
+			lamp_cd[id] = 2.5
+		boss.speed += 0.35
+		Sfx.play("giggle")
+		shake = 0.4
+		if st == 2:
+			say("Sombra", "Grrr! Isso faz cócegas! Apaguei tudo de novo!", 3.0)
+			say("Dica", "Cuidado com o PISÃO da Sombra! Quando aparecer o círculo, pule ou fuja!", 4.0)
+			boss.slam_cd = 3.0
+		else:
+			say("Sombra", "Você não tem medo de mim?! Trovãozinho, me ajuda!", 3.0)
+			say("{n}", "Tenho um pouquinho. Mas eu vou te enfrentar!", 3.0)
+			trovao.spawn_at(boss.pos)
+			burst(Vector3(boss.pos.x, 3.6, boss.pos.z), Color("#9a93c9"), 20, 3.0)
+
+
+func boss_defeated() -> void:
+	clear_talk()
+	G.phase = "win"
+	boss.state = "defeated"
+	boss.t = 0.0
+	boss.slam = null
+	ui.boss_box.visible = false
+	for m in minions.duplicate():
+		kill_minion(m)
+	if trovao.alive:
+		trovao.kill()
+	for id in ["L1", "L2", "L3"]:
+		lamp_cd[id] = 0.0
+		room.set_lamp(id, true)
+	dark_room(1.15)
+	Sfx.play("win")
+	flash(Color.WHITE, 0.8)
+	ui.set_obj("")
+	marker_pts = []
+	add_xp(100)
+	Sfx.music("happy")
+	for b in boss.brows:
+		b.visible = false
+	say("Sombra", "Tá bom, tá bom! Você venceu...", 2.6)
+	say("Sombra", "Eu só queria um pouco de companhia. Posso morar no armário? Eu fico quietinha.", 4.4)
+	say("{n}", "Pode. Mas sem susto, combinado?", 2.6, func():
+		boss.state = "leaving"
+		boss.t = 0.0
+		for d in room.arm_doors:
+			d.want = 1.0
+		for i in 12:
+			spawn_coin(player.global_position.x + randf_range(-1, 1), player.global_position.y, player.global_position.z + randf_range(-1, 1), true))
+	say("{n}", "Ufa... e eu acho que isso foi só o começo.", 3.0, func():
+		G.phase = "free"
+		ui.set_obj("Pegue as moedas e saia pela porta do quarto")
+		marker_pts = [Vector3(-8.6, 3.6, 3.5)]
+		(room.door_glow.material_override as StandardMaterial3D).albedo_color.a = 0.35)
+
+
+func exit_room() -> void:
+	G.phase = "exiting"
+	Sfx.play("door")
+	room.door_open = 1.0
+	marker_pts = []
+	after(1.6, func():
+		var ac := arm_count()
+		ui.end_text.text = "%s enfrentou o primeiro medo: o medo do escuro." % G.hero.name
+		ui.end_stats.text = "%d moedas · Nível %d · %d %s" % [G.coins, G.hero_lv, ac, "braços mecânicos" if ac > 1 else "braço mecânico"]
+		ui.show_modal("end")
+		G.phase = "end"
+		Sfx.play("win"))
+
+
+func hurt_player(src: Vector3) -> void:
+	if player.invuln > 0.0 or not G.phase in G.COMBAT or player.zip != null or player.hang != null or player.climb != null:
+		return
+	G.hearts -= 1
+	hud()
+	Sfx.play("hurt")
+	player.invuln = 1.5
+	player.RG.hurt = 1.0
+	shake = 0.3
+	flash(Color("#ff2a55"), 0.4)
+	var pp := player.global_position
+	player.knock = Vector3(pp.x - src.x, 0, pp.z - src.z).normalized() * 8.0
+	player.vy = 4.0
+	player.on_ground = false
+	if G.hearts <= 0:
+		G.phase = "lose"
+		ui.lose_title.text = "Ops! Os medos te pegaram." if G.level == 2 else "Ops! A Sombra te pegou."
+		ui.lose_text.text = "Dica: fique nos lugares altos, ande agachado e pegue os Olhudos POR TRÁS." if G.level == 2 else "Dica: acenda uma luz (Usar), ataque quando a Sombra estiver tonta, e PULE o pisão."
+		ui.show_modal("lose")
+
+
+func retry() -> void:
+	ui.show_modal("lose", false)
+	G.hearts = G.max_hearts
+	player.invuln = 2.0
+	player.reset_moves()
+	if hold_obj != null:
+		hold_obj.state = "idle"
+		(hold_obj.rb as RigidBody3D).freeze = false
+		hold_obj = null
+		player.armg.hold = false
+	if G.level == 2:
+		alarm_lvl = 0
+		for s in spiders.duplicate():
+			kill_spider(s, true)
+		for o in olhudos:
+			if not o.alive:
+				continue
+			o.pos = o.pos0
+			o.wi = 1
+			o.state = "patrol"
+			o.sus = 0.0
+			o.hp = 3
+		player.global_position = Vector3(0.5, 0, 5.5)
+		G.phase = "stealth"
+	else:
+		boss.hp = boss.max_hp
+		boss.stage = 1
+		boss.stun = 0.0
+		boss.speed = 1.5
+		boss.spawn_t = 5.0
+		boss.slam = null
+		boss.slam_cd = 6.0
+		boss.pos = Vector3(-3.5, 0, -2)
+		ui.set_boss(1.0)
+		for m in minions.duplicate():
+			kill_minion(m, true)
+		if trovao.alive:
+			trovao.kill()
+		for id in ["L1", "L2", "L3"]:
+			lamp_cd[id] = 0.0
+			room.set_lamp(id, false)
+		player.global_position = Vector3(3, 0, 3)
+		G.phase = "fight"
+		say("Dica", "Acenda uma luz (Usar) e ataque quando a Sombra estiver tonta!", 3.5)
+	hud()
+
+
+# ---------------------------------------------------------------- combate
+func targets() -> Array:
+	var t: Array = []
+	if boss.state == "chase":
+		t.append({"kind": "boss", "pos": boss.pos, "r": 1.0, "y": 1.4})
+	for m in minions:
+		t.append({"kind": "min", "pos": m.pos, "r": 0.4, "y": 0.6, "m": m})
+	for tw in towers:
+		if tw.alive:
+			t.append({"kind": "tower", "pos": tw.pos, "r": 0.4, "y": 0.75, "tw": tw})
+	for o in olhudos:
+		if o.alive and o.visible:
+			t.append({"kind": "olhudo", "pos": o.pos, "r": 0.5, "y": 1.25, "o": o})
+	for s in spiders:
+		t.append({"kind": "spider", "pos": s.pos, "r": 0.35, "y": 0.35, "s": s})
+	if trovao.alive:
+		t.append({"kind": "trovao", "pos": trovao.pos, "r": 0.7, "y": trovao.y})
+	return t
+
+
+func attack() -> void:
+	if not G.has_arm or not G.can_act():
+		return
+	if hold_obj != null:
+		throw_obj()
+		return
+	var fighters: Array = []
+	for a in [player.arm1, player.arm2]:
+		if a.visible:
+			fighters.append(a)
+	arm_alt = (arm_alt + 1) % fighters.size()
+	var a: Node3D = fighters[arm_alt]
+	if a.atk_t >= 0.0 and a.atk_t < 0.32:
+		return
+	var pp := player.global_position
+	var best = null
+	var bd := 5.5
+	for t in targets():
+		if t.kind == "trovao" and t.y > 2.6:
+			continue
+		var tp: Vector3 = t.pos
+		var d: float = Vector2(tp.x - pp.x, tp.z - pp.z).length() - t.r
+		if d < bd:
+			bd = d
+			best = t
+	if best != null:
+		var bp: Vector3 = best.pos
+		player.yaw = atan2(bp.x - pp.x, bp.z - pp.z)
+		player.body.rotation.y = player.yaw
+	a.atk_t = 0.0
+	a.hit_done = false
+	a.on_hit = do_hit
+	Sfx.play("whoosh")
+	player.RG.atk = 1.0
+	player.RG.atk_side = a.side
+
+
+func do_hit() -> void:
+	var pp := player.global_position
+	var fx := sin(player.body.rotation.y)
+	var fz := cos(player.body.rotation.y)
+	var dmg := 2 if G.owned("arm2") > 0 else 1
+	for t in targets():
+		var tp: Vector3 = t.pos
+		var dx := tp.x - pp.x
+		var dz := tp.z - pp.z
+		var d := Vector2(dx, dz).length()
+		if d - t.r > 3.6:
+			continue
+		if d > 1.2 and (dx * fx + dz * fz) / d < 0.55:
+			continue
+		if absf(t.y - (pp.y + 1.2)) > 2.2:
+			continue
+		hit_target(t, dmg, false)
+
+
+func hit_target(t: Dictionary, dmg: int, thrown: bool) -> void:
+	match t.kind:
+		"tower":
+			smash_tower(t.tw)
+		"min":
+			kill_minion(t.m)
+		"spider":
+			kill_spider(t.s)
+		"olhudo":
+			hit_olhudo(t.o, dmg, thrown)
+		"trovao":
+			if thrown or trovao.tired > 0.0:
+				hit_trovao()
+		"boss":
+			if boss.stun > 0.0:
+				boss_hit(dmg)
+			else:
+				Sfx.play("block")
+				burst(Vector3(boss.pos.x, 1.4, boss.pos.z), Color("#cbb2ff"), 8, 3.0)
+				if hint_cd <= 0.0:
+					say("Dica", "Bloqueado! A Sombra é forte no escuro. Acenda uma luz (Usar)!", 2.8)
+					hint_cd = 6.0
+
+
+func smash_tower(tw: Dictionary) -> void:
+	tw.alive = false
+	Sfx.play("smash")
+	add_xp(8)
+	var pp := player.global_position
+	for c in tw.cubes:
+		var rb: RigidBody3D = c
+		rb.freeze = false
+		var away := (rb.global_position - pp)
+		away.y = 0
+		away = away.normalized()
+		rb.apply_central_impulse((away * randf_range(1.5, 2.5) + Vector3(randf_range(-0.5, 0.5), randf_range(1.0, 2.0), randf_range(-0.5, 0.5))) * rb.mass * 3.0)
+		rb.apply_torque_impulse(Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 0.3)
+	spawn_coin(tw.pos.x, 0, tw.pos.z, true)
+	spawn_coin(tw.pos.x, 0, tw.pos.z, true)
+	if G.phase == "training":
+		marker_pts = []
+		var all_down := true
+		for t2 in towers:
+			if t2.alive:
+				all_down = false
+				marker_pts.append(t2.pos + Vector3(0, 1.9, 0))
+		if all_down:
+			towers_done()
+
+
+func hit_olhudo(o: Node3D, dmg: int, thrown: bool) -> void:
+	var pp := player.global_position
+	var fx: float = sin(o.yaw)
+	var fz: float = cos(o.yaw)
+	var dx: float = pp.x - o.pos.x
+	var dz: float = pp.z - o.pos.z
+	var d := maxf(0.001, Vector2(dx, dz).length())
+	var behind: bool = (dx * fx + dz * fz) / d < 0.25
+	if o.state != "alert" and (behind or thrown):
+		kill_olhudo(o, true)
+		return
+	o.hp -= dmg
+	Sfx.play("hit")
+	burst(Vector3(o.pos.x, 1.25, o.pos.z), Color.WHITE, 8, 3.0)
+	o.flash = 0.2
+	if o.hp <= 0:
+		kill_olhudo(o, false)
+		return
+	if o.state != "alert":
+		o.alert()
+
+
+func kill_olhudo(o: Node3D, surprise: bool) -> void:
+	o.alive = false
+	o.show_me(false)
+	stats.foes += 1
+	burst(Vector3(o.pos.x, 1.25, o.pos.z), o.col, 22, 4.0)
+	Sfx.play("smash")
+	for i in (5 if surprise else 3):
+		spawn_coin(o.pos.x, 0, o.pos.z, true)
+	add_xp(25 if surprise else 15)
+	if surprise:
+		stats.takedowns += 1
+		toast("Pego de surpresa! +bônus")
+		Sfx.play("levelup")
+	else:
+		toast("Olhudo derrotado!")
+
+
+func hit_trovao() -> void:
+	trovao.hp -= 1
+	trovao.flash = 0.25
+	Sfx.play("hit")
+	burst(Vector3(trovao.pos.x, trovao.y, trovao.pos.z), Color("#ffd23f"), 12, 3.0)
+	if trovao.hp <= 0:
+		burst(Vector3(trovao.pos.x, trovao.y, trovao.pos.z), Color("#c9c3ff"), 26, 4.0)
+		for i in 5:
+			spawn_coin(trovao.pos.x, 0, trovao.pos.z, true)
+		add_xp(30)
+		stats.foes += 1
+		trovao.kill()
+		say("Trovãozinho", "Buáá! Eu só faço barulho, juro!", 2.4)
+	else:
+		toast("Trovãozinho: %d de vida" % trovao.hp)
+
+
+# ---------------------------------------------------------------- laço principal
+func _process(dt: float) -> void:
+	dt = minf(dt, 0.05)
+	G.time += dt
+	# timers
+	for i in range(timers.size() - 1, -1, -1):
+		timers[i].t -= dt
+		if timers[i].t <= 0.0:
+			var f: Callable = timers[i].fn
+			timers.remove_at(i)
+			f.call()
+	_update_dialog(dt)
+	# entrada de movimento: teclado + controle + joystick de toque
+	var mv := Vector2(Input.get_axis("esquerda", "direita"), Input.get_axis("tras", "frente"))
+	mv += ui.joy_vec() * Vector2(1, -1) + test_move
+	player.move_in = mv
+	if not G.paused():
+		player.step(dt)
+	_update_camera(dt)
+	room.animate(dt, player.global_position)
+	_update_world(dt)
+	# dica de interação
+	var it = null
+	if G.can_act() or G.phase == "explore":
+		it = nearest_inter()
+	ui.set_prompt(it.label if it != null else "")
+
+
+func _update_world(dt: float) -> void:
+	var pp := player.global_position
+	var paused := G.paused()
+	door_talk_cd -= dt
+	hint_cd -= dt
+	tv_cd -= dt
+	if room.tv_mode != 0:
+		tv_t -= dt
+		if tv_t <= 0.0:
+			tv_off()
+	# pacote caindo do teto
+	if pkg.visible:
+		if not pkg_s.landed:
+			pkg_s.vy -= 20.0 * dt
+			pkg_s.y += pkg_s.vy * dt
+			if pkg_s.y <= 0.0:
+				pkg_s.y = 0.0
+				if absf(pkg_s.vy) > 3.0:
+					pkg_s.vy *= -0.3
+					Sfx.play("thump")
+					shake = 0.2
+				else:
+					pkg_s.landed = true
+					pkg_s.vy = 0.0
+					marker_pts = [pkg_s.pos + Vector3(0, 1.4, 0)]
+					ui.set_obj("Abra o pacote misterioso!")
+					beam_m.albedo_color.a = 0.25
+			pkg.position = pkg_s.pos + Vector3(0, pkg_s.y, 0)
+		if pkg_s.lid_v != null:
+			var lv: Vector3 = pkg_s.lid_v
+			lv.y -= 14.0 * dt
+			pkg_s.lid_v = lv
+			pkg_lid.position += lv * dt
+			pkg_lid.rotation.x += dt * 5.0
+			if pkg_lid.position.y < -5.0:
+				pkg_s.lid_v = null
+				pkg.visible = false
+		beam_m.albedo_color.a = maxf(0.0, beam_m.albedo_color.a - dt * (0.0 if G.phase == "package" else 0.3))
+	# moedas
+	var magnet := G.owned("magnet") > 0
+	for i in range(coins.size() - 1, -1, -1):
+		var c: Dictionary = coins[i]
+		var g: Node3D = c.g
+		c.age += dt
+		if c.vel != null:
+			var v: Vector3 = c.vel
+			v.y -= 14.0 * dt
+			g.position += v * dt
+			g.position.x = clampf(g.position.x, -G.RX + 0.3, G.RX - 0.3)
+			g.position.z = clampf(g.position.z, -G.RZ + 0.3, G.RZ - 0.3)
+			var gy := G.ground_at(g.position.x, g.position.z, 0, g.position.y) + 0.4
+			if g.position.y <= gy and v.y < 0.0:
+				g.position.y = gy
+				if absf(v.y) > 2.0:
+					v.y *= -0.4
+				else:
+					c.vel = null
+					c.base = gy
+			if c.vel != null:
+				c.vel = v
+		else:
+			g.position.y = c.base + sin(G.time * 3.0 + c.ph) * 0.08
+		g.rotation.y += dt * 3.0
+		# moeda colada na câmera atrapalha a visão: esconde
+		g.visible = g.position.distance_to(camera.global_position) > 1.1
+		var d := g.position.distance_to(pp + Vector3(0, 0.9, 0))
+		if magnet and d < 4.0 and c.age > 0.6 and not paused:
+			g.position = g.position.lerp(pp + Vector3(0, 0.9, 0), minf(1.0, dt * 6.0))
+		if d < 0.95 and c.age > 0.35 and not paused:
+			g.queue_free()
+			coins.remove_at(i)
+			G.coins += 1
+			Sfx.play("coin", randf_range(0.97, 1.05))
+			once_xp("firstcoin", 2)
+			hud()
+	# corações
+	for i in range(hearts_up.size() - 1, -1, -1):
+		var h: Dictionary = hearts_up[i]
+		var hg: Node3D = h.g
+		h.t += dt
+		hg.rotation.y += dt * 2.5
+		hg.position.y = 0.7 + sin(h.t * 3.0) * 0.1
+		if hg.position.distance_to(pp + Vector3(0, 0.7, 0)) < 1.0:
+			G.hearts = mini(G.max_hearts, G.hearts + 1)
+			hud()
+			Sfx.play("magic")
+			hg.queue_free()
+			hearts_up.remove_at(i)
+		elif h.t > 12.0:
+			hg.queue_free()
+			hearts_up.remove_at(i)
+	# partículas
+	for i in range(parts.size() - 1, -1, -1):
+		var p: Dictionary = parts[i]
+		var m: MeshInstance3D = p.m
+		p.life -= dt
+		var v2: Vector3 = p.v
+		v2.y -= 9.0 * dt
+		p.v = v2
+		m.position += v2 * dt
+		m.scale = Vector3.ONE * maxf(0.05, p.life / 0.8)
+		if p.life <= 0.0:
+			m.queue_free()
+			parts.remove_at(i)
+	# marcadores
+	for i in markers.size():
+		var mk := markers[i]
+		mk.visible = i < marker_pts.size() and not paused
+		if mk.visible:
+			mk.position = marker_pts[i] + Vector3(0, 0.6 + sin(G.time * 4.0) * 0.15, 0)
+			mk.rotation.y += dt * 3.0
+	# ganchos brilham quando você tem o Braço Gancho
+	for r in rings:
+		(r.glow as Sprite3D).modulate.a = (0.35 + sin(G.time * 3.0) * 0.15) if G.owned("hook") > 0 else 0.0
+	# pilhas
+	for p in pilhas:
+		if p.got or not p.g.visible:
+			continue
+		p.g.position.y = p.base + sin(G.time * 2.5) * 0.1
+		p.g.rotation.y += dt * 1.5
+		if G.phase == "stealth" and p.g.position.distance_to(pp + Vector3(0, 0.8, 0)) < 1.1:
+			pilha_got(p)
+	if G.phase == "stealth":
+		var pts: Array = []
+		for p in pilhas:
+			if not p.got:
+				pts.append(p.g.position + Vector3(0, 0.9, 0))
+		marker_pts = pts
+	_update_grabs(dt)
+	if paused:
+		return
+	# inimigos
+	alarm_lvl = 0
+	var stealth := G.phase == "stealth"
+	for o in olhudos:
+		alarm_lvl = maxi(alarm_lvl, o.update(dt, stealth))
+	ui.set_alarm((0.55 + sin(G.time * 8.0) * 0.25) if alarm_lvl > 0 else 0.0)
+	var combat := G.phase in G.COMBAT
+	for s in spiders.duplicate():
+		s.update(dt, combat)
+	_update_boss(dt)
+	_update_minions(dt)
+	trovao.update(dt, G.phase == "fight")
+	if trovao.alive and trovao.tired > 0.0 and G.phase == "fight":
+		pass
+	# luzes acesas na luta apagam sozinhas depois de um tempo
+	for id in lamp_t:
+		lamp_cd[id] -= dt
+		if lamp_t[id] > 0.0:
+			lamp_t[id] -= dt
+			if lamp_t[id] <= 0.0 and G.phase == "fight":
+				room.set_lamp(id, false)
+				lamp_cd[id] = 2.0
+	if G.phase == "fight":
+		var pts2: Array = []
+		if boss.stun <= 0.0:
+			for id in ["L1", "L2", "L3"]:
+				if _lamp_can(id):
+					pts2.append({"L1": Vector3(8.3, 2.4, -0.2), "L2": Vector3(4.35, 2.6, -6.55), "L3": Vector3(-8.7, 2.1, 1.4)}[id])
+		if trovao.alive and trovao.tired > 0.0:
+			pts2.push_front(Vector3(trovao.pos.x, trovao.y + 0.6, trovao.pos.z))
+		marker_pts = pts2.slice(0, 4)
+
+
+func _update_boss(dt: float) -> void:
+	if boss.state == "hidden":
+		return
+	boss.t += dt
+	var pp := player.global_position
+	if boss.state == "emerge":
+		var k := minf(1.0, boss.t / 2.5)
+		boss.scl = lerpf(0.2, 1.0, k)
+		boss.pos = Vector3(-4.4, 0, lerpf(-4.4, -2.6, k))
+	if boss.state == "chase":
+		if boss.stun > 0.0:
+			boss.stun -= dt
+		elif G.phase == "fight":
+			var dx: float = pp.x - boss.pos.x
+			var dz: float = pp.z - boss.pos.z
+			var d := Vector2(dx, dz).length()
+			if boss.slam != null:
+				var s: Dictionary = boss.slam
+				s.t += dt
+				slam_ring.position = Vector3(boss.pos.x, 0.05, boss.pos.z)
+				if s.t < 1.1:
+					slam_m.albedo_color.a = 0.5 + sin(s.t * 25.0) * 0.4
+				if s.t >= 1.1 and not s.hit:
+					s.hit = true
+					Sfx.play("slam")
+					shake = 0.5
+					burst(Vector3(boss.pos.x, 0.3, boss.pos.z), Color("#8a4dff"), 30, 6.0)
+					slam_m.albedo_color.a = 0.0
+					if d < 3.0 and pp.y < 0.6:
+						hurt_player(boss.pos)
+				if s.t > 1.8:
+					boss.slam = null
+			else:
+				if d > 1.1:
+					boss.pos.x += dx / d * boss.speed * dt
+					boss.pos.z += dz / d * boss.speed * dt
+				if d < 1.55 and pp.y < 2.6:
+					hurt_player(boss.pos)
+				boss.spawn_t -= dt
+				if boss.spawn_t <= 0.0:
+					spawn_minion()
+					boss.spawn_t = 6.0 if boss.stage > 1 else 7.5
+				if boss.stage >= 2:
+					boss.slam_cd -= dt
+					if boss.slam_cd <= 0.0 and d < 5.0:
+						boss.slam = {"t": 0.0, "hit": false}
+						boss.slam_cd = randf_range(4.5, 6.5)
+						Sfx.play("giggle")
+		boss.pos.x = clampf(boss.pos.x, -G.RX + 1, G.RX - 1)
+		boss.pos.z = clampf(boss.pos.z, -G.RZ + 1, G.RZ - 1)
+	if boss.state == "defeated":
+		boss.scl = lerpf(boss.scl, 0.4, dt * 2.0)
+	if boss.state == "leaving":
+		var k2 := minf(1.0, boss.t / 2.5)
+		boss.pos.x = lerpf(boss.pos.x, -0.1, dt * 1.5)
+		boss.pos.z = lerpf(boss.pos.z, -5.2, dt * 1.5)
+		boss.scl = lerpf(0.4, 0.05, k2)
+		if k2 >= 1.0:
+			boss.visible = false
+			boss.state = "hidden"
+			after(1.0, func():
+				for dd in room.arm_doors:
+					dd.want = 0.0)
+	var stunned: bool = boss.stun > 0.0 and boss.state == "chase"
+	var slam_y := 0.0
+	if boss.slam != null:
+		var st: float = boss.slam.t
+		slam_y = st * 1.6 if st < 1.0 else maxf(0.0, 1.6 - (st - 1.0) * 12.0)
+	var hy: float = (1.4 if boss.state in ["chase", "emerge"] else 1.0) * minf(1.0, boss.scl * 1.5)
+	boss.position = Vector3(boss.pos.x, hy + slam_y + sin(G.time * 2.2) * 0.15 - (0.35 if stunned else 0.0), boss.pos.z)
+	boss.scale = Vector3.ONE * boss.scl * (1.0 + sin(G.time * 5.0) * 0.03)
+	var look := Vector3(pp.x, boss.position.y, pp.z)
+	if look.distance_to(boss.position) > 0.2:
+		boss.look_at(look, Vector3.UP, true)
+	if stunned:
+		boss.rotation.z = sin(G.time * 6.0) * 0.2
+	boss.animate_wisps(4.0)
+	boss.shield.visible = boss.state == "chase" and not stunned
+	boss.shield_m.albedo_color.a = 0.18 + sin(G.time * 4.0) * 0.07
+	boss.stars.visible = stunned
+	boss.stars.rotation.y += dt * 4.0
+	if boss.slam == null:
+		slam_m.albedo_color.a = 0.0
+	if boss.flash > 0.0:
+		boss.flash -= dt
+	boss.set_look(stunned)
+
+
+func _update_minions(dt: float) -> void:
+	var pp := player.global_position
+	for m in minions.duplicate():
+		m.t += dt
+		var dx: float = pp.x - m.pos.x
+		var dz: float = pp.z - m.pos.z
+		var d := Vector2(dx, dz).length()
+		if G.phase == "fight" and d > 0.5:
+			m.pos.x += dx / d * 2.3 * dt
+			m.pos.z += dz / d * 2.3 * dt
+		if d < 0.75 and pp.y < 1.5:
+			hurt_player(m.pos)
+		m.position = Vector3(m.pos.x, 0.55 + absf(sin(m.t * 6.0)) * 0.35, m.pos.z)
+		var look := Vector3(pp.x, m.position.y, pp.z)
+		if look.distance_to(m.position) > 0.2:
+			m.look_at(look, Vector3.UP, true)
+		m.animate_wisps(6.0)
