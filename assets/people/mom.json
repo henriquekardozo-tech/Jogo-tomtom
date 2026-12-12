@@ -1,0 +1,64 @@
+{
+ "Eyes": {
+  "rough": 0.15,
+  "albedo": "brownlight_eye.png",
+  "alpha": true
+ },
+ "Eyebrows": {
+  "rough": 0.7,
+  "albedo": "eyebrow001_g.png",
+  "alpha": true
+ },
+ "Eyelashes": {
+  "rough": 0.7,
+  "albedo": "eyelashes01.png",
+  "alpha": true
+ },
+ "Teeth": {
+  "rough": 0.7,
+  "albedo": "teeth.png",
+  "alpha": true
+ },
+ "Tongue": {
+  "rough": 0.7,
+  "albedo": "tongue01_diffuse.jpg",
+  "alpha": false
+ },
+ "Hair_bob01": {
+  "rough": 0.45,
+  "albedo": "bob01_diffuse_g.png",
+  "alpha": true
+ },
+ "Hair_ponytail01": {
+  "rough": 0.45,
+  "albedo": "ponytail01_diffuse_g.png",
+  "alpha": true
+ },
+ "Hair_long01": {
+  "rough": 0.45,
+  "albedo": "long01_diffuse_g.png",
+  "alpha": true
+ },
+ "Hair_afro01": {
+  "rough": 0.45,
+  "albedo": "afro_diffuse_g.png",
+  "alpha": true
+ },
+ "Outfit_1": {
+  "rough": 0.8,
+  "albedo": "female_elegantsuit01_diffuse.jpg",
+  "alpha": false,
+  "normal": "female_elegantsuit01_normal.jpg"
+ },
+ "Shoes": {
+  "rough": 0.5,
+  "albedo": "shoes04_diffuse.jpg",
+  "alpha": false,
+  "normal": "shoes04_normal.jpg"
+ },
+ "Skin": {
+  "rough": 0.55,
+  "albedo": "middleage_lightskinned_female_diffuse.jpg",
+  "alpha": false
+ }
+}

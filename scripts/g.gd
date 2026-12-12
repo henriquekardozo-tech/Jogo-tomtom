@@ -12,10 +12,29 @@ var hero := {
 	"name": "Tomtom",
 	"gender": "Menino",
 	"skin": Color("#e0ac69"),
-	"hair": Color("#1c1410"),
-	"shirt": Color("#2f80ed"),
+	"hair": Color("#6b4a2e"),
 	"style": "Curto",
+	"outfit": "Camiseta azul",
 }
+
+# opções da tela de criação (os nomes aparecem nos botões)
+const SKIN_COLORS := ["#f2d2bb", "#d9a982", "#a8724e", "#7a4b33", "#4f3123"]
+const HAIR_COLORS := ["#2a221c", "#6b4a2e", "#a0703f", "#e8c27a", "#b5532c", "#7b5cff", "#3ee6e0"]
+const HAIR_MAP := {"Curto": "short02", "Arrepiado": "short01", "Liso": "short04", "Ondulado": "short03",
+	"Black power": "afro01", "Longo": "long01", "Rabo de cavalo": "ponytail01", "Chanel": "bob01", "Trança": "braid01", "Careca": ""}
+const OUTFIT_MAP := {"Camiseta branca": "1", "Camiseta azul": "2", "Jaqueta": "3", "Camisa listrada": "4", "Short jeans": "5", "Calça rasgada": "6"}
+
+
+func skin_index(c: Color) -> int:
+	var best := 0
+	var bd := 99.0
+	for i in SKIN_COLORS.size():
+		var o := Color(SKIN_COLORS[i])
+		var d := absf(o.r - c.r) + absf(o.g - c.g) + absf(o.b - c.b)
+		if d < bd:
+			bd = d
+			best = i
+	return best
 
 var level := 0
 var phase := "menu"
@@ -70,7 +89,7 @@ func paused() -> bool:
 
 
 func can_move() -> bool:
-	return phase in ["explore", "explore2", "package", "training", "stealth", "fight", "win", "opening", "free", "intro"]
+	return phase in ["explore", "explore2", "package", "training", "stealth", "fight", "win", "opening", "free", "intro", "casa"]
 
 
 func can_act() -> bool:

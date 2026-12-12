@@ -1,0 +1,123 @@
+{
+ "Eyes": {
+  "rough": 0.15,
+  "albedo": "brownlight_eye.png",
+  "alpha": true
+ },
+ "Eyebrows": {
+  "rough": 0.7,
+  "albedo": "eyebrow001_g.png",
+  "alpha": true
+ },
+ "Eyelashes": {
+  "rough": 0.7,
+  "albedo": "eyelashes01.png",
+  "alpha": true
+ },
+ "Teeth": {
+  "rough": 0.7,
+  "albedo": "teeth.png",
+  "alpha": true
+ },
+ "Tongue": {
+  "rough": 0.7,
+  "albedo": "tongue01_diffuse.jpg",
+  "alpha": false
+ },
+ "Hair_short02": {
+  "rough": 0.45,
+  "albedo": "short02_diffuse_g.png",
+  "alpha": true
+ },
+ "Hair_short04": {
+  "rough": 0.45,
+  "albedo": "short04_diffuse_g.png",
+  "alpha": true
+ },
+ "Hair_short01": {
+  "rough": 0.45,
+  "albedo": "short01_diffuse_g.png",
+  "alpha": true
+ },
+ "Hair_short03": {
+  "rough": 0.45,
+  "albedo": "short03_diffuse_g.png",
+  "alpha": true
+ },
+ "Hair_afro01": {
+  "rough": 0.45,
+  "albedo": "afro_diffuse_g.png",
+  "alpha": true
+ },
+ "Hair_long01": {
+  "rough": 0.45,
+  "albedo": "long01_diffuse_g.png",
+  "alpha": true
+ },
+ "Hair_ponytail01": {
+  "rough": 0.45,
+  "albedo": "ponytail01_diffuse_g.png",
+  "alpha": true
+ },
+ "Hair_bob01": {
+  "rough": 0.45,
+  "albedo": "bob01_diffuse_g.png",
+  "alpha": true
+ },
+ "Hair_bob02": {
+  "rough": 0.45,
+  "albedo": "bob02_diffuse_g.png",
+  "alpha": true
+ },
+ "Hair_braid01": {
+  "rough": 0.45,
+  "albedo": "braid01_diffuse_g.png",
+  "alpha": true
+ },
+ "Outfit_1": {
+  "rough": 0.85,
+  "albedo": "male_casualsuit06_diffuse.jpg",
+  "alpha": false,
+  "normal": "male_casualsuit06_normal.jpg"
+ },
+ "Outfit_2": {
+  "rough": 0.85,
+  "albedo": "male_casualsuit04_diffuse.jpg",
+  "alpha": false,
+  "normal": "male_casualsuit04_normal.jpg"
+ },
+ "Outfit_3": {
+  "rough": 0.85,
+  "albedo": "male_casualsuit05_diffuse.jpg",
+  "alpha": false,
+  "normal": "male_casualsuit05_normal.jpg"
+ },
+ "Outfit_4": {
+  "rough": 0.85,
+  "albedo": "male_casualsuit03_diffuse.jpg",
+  "alpha": false,
+  "normal": "male_casualsuit03_normal.png"
+ },
+ "Outfit_5": {
+  "rough": 0.85,
+  "albedo": "female_casualsuit02_diffuse.jpg",
+  "alpha": false,
+  "normal": "female_casualsuit02_normal.jpg"
+ },
+ "Outfit_6": {
+  "rough": 0.85,
+  "albedo": "female_casualsuit01_diffuse.jpg",
+  "alpha": false,
+  "normal": "female_casualsuit01_normal.jpg"
+ },
+ "Shoes": {
+  "rough": 0.6,
+  "albedo": "shoes06_diffuse.jpg",
+  "alpha": false
+ },
+ "Skin": {
+  "rough": 0.55,
+  "albedo": "young_lightskinned_male_diffuse.jpg",
+  "alpha": false
+ }
+}

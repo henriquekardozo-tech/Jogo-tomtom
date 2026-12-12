@@ -10,12 +10,12 @@ const CYAN := Color("#3ee6e0")
 const INK := Color("#1d1442")
 const PANEL := Color("#2a1f5c")
 
-const OPT := {
+var OPT := {
 	"gender": ["Menino", "Menina"],
-	"skin": ["#f5d0b0", "#e0ac69", "#c68642", "#8d5524", "#5c3a21"],
-	"style": ["Curto", "Espetado", "Longo", "Coque", "Cacheado", "Careca"],
-	"hair": ["#1c1410", "#5a3a1e", "#d9a441", "#c0392b", "#7b5cff", "#3ee6e0"],
-	"shirt": ["#2f80ed", "#ff5d8f", "#2ecc71", "#ff9f1c", "#9b59b6", "#222831"],
+	"skin": G.SKIN_COLORS,
+	"style": G.HAIR_MAP.keys(),
+	"hair": G.HAIR_COLORS,
+	"outfit": G.OUTFIT_MAP.keys(),
 }
 
 var font: FontVariation
@@ -618,7 +618,7 @@ func _menu() -> void:
 	_choice(v, "Pele", "skin", false)
 	_choice(v, "Cabelo", "style", true)
 	_choice(v, "Cor do cabelo", "hair", false)
-	_choice(v, "Camiseta", "shirt", false)
+	_choice(v, "Roupa", "outfit", true)
 	var go := B("Começar!", func(): start_pressed.emit(), YEL)
 	go.add_theme_font_size_override("font_size", 30)
 	v.add_child(go)

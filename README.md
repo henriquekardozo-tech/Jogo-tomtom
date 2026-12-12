@@ -19,7 +19,7 @@ Na primeira vez o Godot demora alguns segundos para preparar tudo. É normal.
 
 Toda vez que o projeto muda na branch `main`, o GitHub monta sozinho uma versão para navegador:
 
-**https://henriquekardozo-tech.github.io/jogo-tomtom/**
+**https://henriquekardozo-tech.github.io/Jogo-tomtom/**
 
 Esse link abre no celular e dá para mandar no WhatsApp. Funciona melhor com o celular deitado.
 
@@ -42,12 +42,14 @@ Se o jogo ficar lento, troque os gráficos para **Médio** ou **Leve**.
 
 ## O que tem na Fase 1
 
-- **Criação do herói:** nome, gênero, cor da pele, cabelo e camiseta.
+- **Criação do herói:** nome, gênero, cor da pele, cabelo e roupa.
 - **Nível 1, A Carta Misteriosa:** ler a carta, abrir o pacote, ganhar o primeiro braço e derrubar as torres de blocos.
 - **Nível 2, Olhos no Escuro:** furtividade. Os Olhudos vigiam com um cone de luz no chão, as Aranhas de Meia atacam, e é preciso pegar 3 pilhas nos lugares altos.
 - **Nível 3, A Sombra Debaixo da Cama:** o chefe. Acenda as luzes para deixar a Sombra tonta, fuja do pisão e enfrente o Trovãozinho.
 - **Oficina do Braço:** pulo duplo, segundo braço, gancho, pegador (pegar e lançar brinquedos), coração extra e ímã de moedas.
 - Moedas, XP e nível do herói; pendurar e balançar numa trilha de 10 ganchos; escalar beiradas; quicar na cama e no pufe.
+- **Depois do quarto, A Mamãe e o Corredor:** a luz da casa caiu. A mamãe conta que tem medo do corredor do porão desde pequena,
+  e vai sozinha até a caixa de luz, enfrentando o próprio medo. Coragem é sentir medo e ir mesmo assim.
 
 ## Onde fica cada coisa (para mexer no jogo)
 
@@ -55,15 +57,25 @@ Se o jogo ficar lento, troque os gráficos para **Médio** ou **Leve**.
 |---|---|
 | `scripts/main.gd` | A história dos 3 níveis, a câmera, a oficina, os controles |
 | `scripts/room.gd` | O quarto: móveis, luzes, janela, TV (seguindo o desenho do Tomtom) |
-| `scripts/player.gd` | O herói: corpo, animação, pulo, escalar, gancho |
+| `scripts/player.gd` | O herói: controles, animação, pulo, escalar, gancho |
+| `scripts/human.gd` | As pessoas realistas (herói e mamãe): pele, cabelo, roupa, animações |
+| `scripts/casa.gd` | A sala e o corredor da casa, e a cena da mamãe |
 | `scripts/mech_arm.gd` | Os braços mecânicos |
 | `scripts/olhudo.gd`, `aranha.gd`, `sombra.gd`, `trovao.gd` | Os medos (inimigos) |
 | `scripts/ui.gd` | Telas, botões, falas e os controles de toque |
 | `scripts/sfx.gd` | Sons e músicas (feitos por código) |
 | `scripts/util.gd` | Materiais, texturas e formas arredondadas |
 
-Tudo é feito com formas e texturas geradas por código, sem modelos de outros jogos.
-A fonte é a Baloo 2 (licença livre OFL, em `assets/fonts`).
+## De onde vêm os gráficos (tudo livre, licença CC0)
+
+Nada foi copiado de outros jogos. Os gráficos realistas usam materiais livres (CC0, pode usar à vontade):
+
+- **Pessoas:** montadas a partir dos dados do [MakeHuman](http://www.makehumancommunity.org) (corpo, pele, cabelos, roupas e olhos, CC0).
+  A ferramenta que monta os personagens fica em `tools/mhbuild/`.
+- **Animações:** Universal Animation Library 1 e 2 de [Quaternius](https://quaternius.com) (CC0), em `assets/anim/`.
+- **Móveis e objetos:** [Poly Haven](https://polyhaven.com) (CC0), em `assets/models/`.
+- **Texturas de chão, parede, madeira e tecido:** [ambientCG](https://ambientcg.com) (CC0), em `assets/mat/`.
+- Fonte Baloo 2 (licença livre OFL, em `assets/fonts`).
 
 ## Teste automático
 

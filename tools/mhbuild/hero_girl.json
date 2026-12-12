@@ -1,0 +1,157 @@
+{
+"gender": 0.0,
+"age": 0.146,
+"proportions": 0.8,
+"height": 0.62,
+"skin": "young_lightskinned_female_diffuse.png",
+"proxies": [
+{
+"name": "Eyes",
+"path": "/tmp/cc0/mheyes/high-poly.mhclo",
+"material": "/tmp/cc0/mhassets/base/eyes/materials/brownlight.mhmat",
+"rough": 0.15,
+"alpha": true
+},
+{
+"name": "Eyebrows",
+"path": "eyebrows/eyebrow001/eyebrow001.mhclo",
+"alpha": true,
+"gray": true
+},
+{
+"name": "Eyelashes",
+"path": "eyelashes/eyelashes01/eyelashes01.mhclo",
+"alpha": true
+},
+{
+"name": "Teeth",
+"path": "teeth/teeth_base/teeth_base.mhclo"
+},
+{
+"name": "Tongue",
+"path": "tongue/tongue01/tongue01.mhclo"
+},
+{
+"name": "Hair_short02",
+"path": "hair/short02/short02.mhclo",
+"alpha": true,
+"rough": 0.45,
+"delete": "none",
+"gray": true
+},
+{
+"name": "Hair_short04",
+"path": "hair/short04/short04.mhclo",
+"alpha": true,
+"rough": 0.45,
+"delete": "none",
+"gray": true
+},
+{
+"name": "Hair_short01",
+"path": "hair/short01/short01.mhclo",
+"alpha": true,
+"rough": 0.45,
+"delete": "none",
+"gray": true
+},
+{
+"name": "Hair_short03",
+"path": "hair/short03/short03.mhclo",
+"alpha": true,
+"rough": 0.45,
+"delete": "none",
+"gray": true
+},
+{
+"name": "Hair_afro01",
+"path": "hair/afro01/afro01.mhclo",
+"alpha": true,
+"rough": 0.45,
+"delete": "none",
+"gray": true
+},
+{
+"name": "Hair_long01",
+"path": "hair/long01/long01.mhclo",
+"alpha": true,
+"rough": 0.45,
+"delete": "none",
+"gray": true
+},
+{
+"name": "Hair_ponytail01",
+"path": "hair/ponytail01/ponytail01.mhclo",
+"alpha": true,
+"rough": 0.45,
+"delete": "none",
+"gray": true
+},
+{
+"name": "Hair_bob01",
+"path": "hair/bob01/bob01.mhclo",
+"alpha": true,
+"rough": 0.45,
+"delete": "none",
+"gray": true
+},
+{
+"name": "Hair_bob02",
+"path": "hair/bob02/bob02.mhclo",
+"alpha": true,
+"rough": 0.45,
+"delete": "none",
+"gray": true
+},
+{
+"name": "Hair_braid01",
+"path": "hair/braid01/braid01.mhclo",
+"alpha": true,
+"rough": 0.45,
+"delete": "none",
+"gray": true
+},
+{
+"name": "Outfit_1",
+"path": "clothes/male_casualsuit06/male_casualsuit06.mhclo",
+"rough": 0.85,
+"delete": "outfit"
+},
+{
+"name": "Outfit_2",
+"path": "clothes/male_casualsuit04/male_casualsuit04.mhclo",
+"rough": 0.85,
+"delete": "outfit"
+},
+{
+"name": "Outfit_3",
+"path": "clothes/male_casualsuit05/male_casualsuit05.mhclo",
+"rough": 0.85,
+"delete": "outfit"
+},
+{
+"name": "Outfit_4",
+"path": "clothes/male_casualsuit03/male_casualsuit03.mhclo",
+"rough": 0.85,
+"delete": "outfit"
+},
+{
+"name": "Outfit_5",
+"path": "clothes/female_casualsuit02/female_casualsuit02.mhclo",
+"rough": 0.85,
+"delete": "outfit"
+},
+{
+"name": "Outfit_6",
+"path": "clothes/female_casualsuit01/female_casualsuit01.mhclo",
+"rough": 0.85,
+"delete": "outfit"
+},
+{
+"name": "Shoes",
+"path": "clothes/shoes05/shoes05.mhclo",
+"rough": 0.6
+}
+],
+"texdir": "/home/user/jogo-tomtom/assets/people/tex"
+}

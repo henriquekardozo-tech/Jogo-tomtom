@@ -137,84 +137,102 @@ static func additive(c: Color, alpha := 0.5) -> StandardMaterial3D:
 	return m
 
 
+## Material realista feito com fotos (texturas CC0 do ambientCG em assets/mat).
+## scale = tamanho (em metros do jogo) que uma repetição da textura ocupa.
+static func pbr(name: String, tint := Color.WHITE, scale := 1.0, rough_k := 1.0, world := false) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	var base := "res://assets/mat/%s/" % name
+	m.albedo_texture = _ld(base + "albedo.jpg")
+	m.albedo_color = tint
+	var n := _ld(base + "normal.jpg")
+	if n:
+		m.normal_enabled = true
+		m.normal_texture = n
+	var r := _ld(base + "rough.jpg")
+	if r:
+		m.roughness_texture = r
+		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	m.roughness = rough_k
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = world
+	m.uv1_scale = Vector3.ONE / scale
+	m.uv1_triplanar_sharpness = 4.0
+	return m
+
+
+static var _ldc := {}
+static func _ld(path: String) -> Texture2D:
+	if not _ldc.has(path):
+		_ldc[path] = load(path) if ResourceLoader.exists(path) else null
+	return _ldc[path]
+
+
+## Cor de brinquedo um pouco menos "de desenho" (mais real).
+static func real(c: Color) -> Color:
+	var h := c.h
+	return Color.from_hsv(h, c.s * 0.82, c.v * 0.92, c.a)
+
+
 static func wood(c: Color) -> StandardMaterial3D:
-	var m := mat(c, 0.6)
-	m.albedo_texture = tex("wood")
-	m.normal_enabled = true
-	m.normal_texture = tex("wood_n")
-	m.normal_scale = 0.5
+	# madeira de verdade (clara ou escura conforme a cor pedida)
+	var light := c.get_luminance() > 0.42
+	var m := pbr("Wood022" if light else "Wood026", Color(1, 1, 1).lerp(real(c) * 1.4, 0.18), 1.1)
+	m.roughness = 0.9
 	return m
 
 
 static func paint(c: Color) -> StandardMaterial3D:
-	var m := mat(c, 0.5)
-	m.albedo_texture = tex("paint")
-	m.normal_enabled = true
-	m.normal_texture = tex("paint_n")
-	m.normal_scale = 0.3
+	# madeira pintada (base branca tingida com a cor)
+	var m := pbr("PaintedWood009C", real(c) * 1.05, 1.3)
+	m.roughness = 0.85
 	return m
 
 
 static func fabric(c: Color) -> StandardMaterial3D:
-	var m := mat(c, 0.95)
-	m.albedo_texture = tex("fabric")
-	m.normal_enabled = true
-	m.normal_texture = tex("fabric_n")
-	m.normal_scale = 0.8
-	m.uv1_scale = Vector3(3, 3, 3)
-	m.uv1_triplanar = true
-	m.uv1_world_triplanar = false
+	var m := pbr("Fabric019", real(c), 0.45)
+	m.roughness = 1.0
+	m.normal_scale = 1.2
 	return m
 
 
 static func fur(c: Color) -> StandardMaterial3D:
-	var m := mat(c, 1.0)
-	m.albedo_texture = tex("fur")
-	m.normal_enabled = true
-	m.normal_texture = tex("fur_n")
-	m.normal_scale = 1.0
-	m.uv1_scale = Vector3(2, 2, 2)
+	var m := pbr("Carpet016", real(c) * 1.15, 0.35)
+	m.roughness = 1.0
+	m.normal_scale = 1.5
 	m.rim_enabled = true
-	m.rim = 0.6
-	m.rim_tint = 0.7
+	m.rim = 0.35
+	m.rim_tint = 0.8
 	return m
 
 
 static func plastic(c: Color) -> StandardMaterial3D:
-	var m := mat(c, 0.28)
+	var m := mat(real(c), 0.32)
+	m.metallic_specular = 0.55
 	m.clearcoat_enabled = true
-	m.clearcoat = 0.6
-	m.clearcoat_roughness = 0.2
+	m.clearcoat = 0.35
+	m.clearcoat_roughness = 0.25
+	m.normal_enabled = true
+	m.normal_texture = _ld("res://assets/mat/Fabric001/normal.jpg")
+	m.normal_scale = 0.06
+	m.uv1_triplanar = true
 	return m
 
 
 static func metal(c: Color, rough := 0.3) -> StandardMaterial3D:
-	return mat(c, rough, 0.85)
-
-
-## Contorno de desenho animado: um "casco" invertido um pouco maior, todo escuro.
-static func outlined(m: StandardMaterial3D, thickness := 0.02) -> StandardMaterial3D:
-	var o := StandardMaterial3D.new()
-	o.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	o.albedo_color = Color("#140b24")
-	o.cull_mode = BaseMaterial3D.CULL_FRONT
-	o.grow = true
-	o.grow_amount = thickness
-	m.next_pass = o
+	var m := mat(c, rough + 0.05, 0.9)
+	m.roughness_texture = _ld("res://assets/mat/Paper001/rough.jpg")
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(2, 2, 2)
 	return m
 
 
-## Aplica contorno em todas as malhas de um grupo de nós.
-static func outline_tree(root: Node, thickness := 0.02) -> void:
-	for c in root.get_children():
-		if c is MeshInstance3D:
-			var mi := c as MeshInstance3D
-			var m := mi.material_override as StandardMaterial3D
-			if m and m.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and m.next_pass == null and m.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED:
-				var aabb := mi.mesh.get_aabb() if mi.mesh else AABB()
-				if aabb.size.length() > 0.08:
-					outlined(m, thickness)
-		outline_tree(c, thickness)
+## (Antes havia um contorno de desenho animado; agora o visual é realista, então não faz nada.)
+static func outlined(m: StandardMaterial3D, _thickness := 0.02) -> StandardMaterial3D:
+	return m
+
+
+static func outline_tree(_root: Node, _thickness := 0.02) -> void:
+	pass
 
 
 # ---------------------------------------------------------------- texturas
@@ -368,3 +386,42 @@ static func label3d(parent: Node3D, txt: String, col: Color, size := 0.9) -> Lab
 	l.font = load("res://assets/fonts/Baloo2.ttf")
 	parent.add_child(l)
 	return l
+
+
+# ---------------------------------------------------------------- modelos 3D realistas (Poly Haven, CC0)
+## Coloca um modelo de assets/models. A base dele fica em pos (centro, no chão).
+## height: altura desejada; fit: caixa máxima (mantém a proporção). Sem os dois = tamanho real x 1.34.
+static func model(parent: Node3D, name: String, pos: Vector3, height := 0.0, ry := 0.0, fit := Vector3.ZERO) -> Node3D:
+	var s: Node3D = load("res://assets/models/%s/%s_1k.gltf" % [name, name]).instantiate()
+	var holder := Node3D.new()
+	holder.name = name
+	parent.add_child(holder)
+	holder.add_child(s)
+	var bb := _aabb_local(s, Transform3D.IDENTITY)
+	var k := 1.34
+	if height > 0.0:
+		k = height / maxf(bb.size.y, 0.001)
+	if fit != Vector3.ZERO:
+		k = minf(fit.x / bb.size.x, minf(fit.y / bb.size.y, fit.z / bb.size.z))
+	s.scale = Vector3.ONE * k
+	s.position = -Vector3(bb.position.x + bb.size.x / 2.0, bb.position.y, bb.position.z + bb.size.z / 2.0) * k
+	holder.position = pos
+	holder.rotation.y = ry
+	return holder
+
+
+static func _aabb_local(n: Node, xf: Transform3D) -> AABB:
+	var out := AABB()
+	var has := false
+	var t := xf
+	if n is Node3D:
+		t = xf * (n as Node3D).transform
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh:
+		out = t * (n as MeshInstance3D).get_aabb()
+		has = true
+	for c in n.get_children():
+		var a := _aabb_local(c, t)
+		if a.size != Vector3.ZERO:
+			out = a if not has else out.merge(a)
+			has = true
+	return out
