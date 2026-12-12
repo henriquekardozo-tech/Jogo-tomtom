@@ -13,6 +13,7 @@ const WIN_Y1 := 4.0
 const WIN_W := 3.0
 
 var moon: DirectionalLight3D
+var nightlight: OmniLight3D
 var lamps := {}          # "L1","L2","L3" -> {light, bulb, glow, energy}
 var tv_mat: ShaderMaterial
 var tv_light: OmniLight3D
@@ -46,9 +47,11 @@ func _ready() -> void:
 	dark = U.mat(Color("#1a1230"))
 	_shell()
 	_lights()
+	_nightlight()
 	_back_wall()
 	_right_wall()
 	_south_west()
+	_props()
 	_finish()
 
 
@@ -96,60 +99,17 @@ func group(pos: Vector3, parent: Node3D = null) -> Node3D:
 
 # ---------------------------------------------------------------- casca: chão, paredes, teto
 func _shell() -> void:
-	# chão de tacos de madeira
-	var fimg := Image.create(256, 256, false, Image.FORMAT_RGB8)
-	var rows := 8
-	var rh := 256 / rows
-	var grain := U._noise_img(256, 16, 0.08, 5, 3)
-	grain.resize(256, 256, Image.INTERPOLATE_BILINEAR)
-	for i in rows:
-		var x := -64 if i % 2 == 1 else 0
-		while x < 256:
-			var col := Color.from_hsv((24.0 + randf() * 6.0) / 360.0, 0.5, 0.42 + randf() * 0.1)
-			fimg.fill_rect(Rect2i(maxi(x, 0), i * rh, 128 if x >= 0 else 64, rh), col)
-			x += 128
-	for y in 256:
-		for x in 256:
-			var c := fimg.get_pixel(x, y)
-			var g := 0.86 + 0.18 * grain.get_pixel(x, y).r
-			var edge := (y % rh) < 2 or ((x + (64 if (y / rh) % 2 == 1 else 0)) % 128) < 2
-			if edge:
-				g *= 0.45
-			fimg.set_pixel(x, y, c * g)
-	fimg.generate_mipmaps()
-	var floor_m := U.mat(Color.WHITE, 0.45)
-	floor_m.albedo_texture = ImageTexture.create_from_image(fimg)
-	floor_m.normal_enabled = true
-	floor_m.normal_texture = U._normal_of(fimg, 3.0)
-	floor_m.normal_scale = 0.7
-	floor_m.uv1_triplanar = true
-	floor_m.uv1_world_triplanar = true
-	floor_m.uv1_scale = Vector3.ONE / 5.3
+	# chão de tacos de madeira (foto de taco de verdade, em espinha de peixe)
+	var floor_m := U.pbr("WoodFloor014", Color(0.92, 0.88, 0.85), 3.2, 1.0, true)
 	floor_m.clearcoat_enabled = true
-	floor_m.clearcoat = 0.35
-	floor_m.clearcoat_roughness = 0.35
+	floor_m.clearcoat = 0.25
+	floor_m.clearcoat_roughness = 0.4
 	var fl := U.add(self, _bm(Vector3(RX * 2 + 1, 0.4, RZ * 2 + 1)), floor_m, Vector3(0, -0.2, 0))
 	fl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	solid(-RX - 1, RX + 1, -RZ - 1, RZ + 1, -0.5, 0.0)
 
-	# papel de parede roxo com listras e estrelinhas
-	var wimg := Image.create(256, 256, false, Image.FORMAT_RGBA8)
-	wimg.fill(Color("#4b3b8f"))
-	for i in range(0, 256, 64):
-		wimg.fill_rect(Rect2i(i, 0, 28, 256), Color("#5a49a3"))
-	for p in [[46, 52], [176, 120], [96, 206], [226, 30]]:
-		U.star_img(wimg, p[0], p[1], 9, Color("#ffd23f"))
-	for p in [[150, 220], [30, 150], [210, 190]]:
-		wimg.fill_rect(Rect2i(p[0] - 3, p[1] - 3, 7, 7), Color("#8fe9ff"))
-	wimg.generate_mipmaps()
-	var wall_m := U.mat(Color.WHITE, 0.85)
-	wall_m.albedo_texture = ImageTexture.create_from_image(wimg)
-	wall_m.normal_enabled = true
-	wall_m.normal_texture = U.tex("paint_n")
-	wall_m.normal_scale = 0.25
-	wall_m.uv1_triplanar = true
-	wall_m.uv1_world_triplanar = true
-	wall_m.uv1_scale = Vector3.ONE / 3.4
+	# papel de parede azul-acinzentado (textura de papel de parede de verdade)
+	var wall_m := U.pbr("Wallpaper001A", Color("#8fa3c4"), 2.2, 1.0, true)
 
 	var t := 0.3
 	# norte, sul, oeste: paredes inteiras
@@ -175,31 +135,19 @@ func _shell() -> void:
 	for i in 14:
 		U.star_img(cimg, randf_range(10, 246), randf_range(10, 246), randf_range(4, 8), [Color("#d8ff7a"), Color("#b8ffda"), Color("#fff6a0")].pick_random())
 	cimg.generate_mipmaps()
-	var ceil_m := U.mat(Color("#2a2160"), 0.9)
+	var ceil_m := U.pbr("PaintedPlaster017", Color("#9aa2bf"), 3.0, 1.0, true)
 	ceil_m.emission_enabled = true
 	ceil_m.emission = Color.WHITE
 	ceil_m.emission_texture = ImageTexture.create_from_image(cimg)
 	ceil_m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
 	ceil_m.emission_energy_multiplier = 1.2
-	ceil_m.uv1_triplanar = true
-	ceil_m.uv1_world_triplanar = true
-	ceil_m.uv1_scale = Vector3.ONE / 6.0
+	ceil_m.emission_energy_multiplier = 0.9
 	U.add(self, _bm(Vector3(RX * 2 + 1, 0.3, RZ * 2 + 1)), ceil_m, Vector3(0, WH + 0.15, 0))
 	solid(-RX, RX, -RZ, RZ, WH, WH + 0.3)
 
-	# rodapé, lambri e moldura do teto
-	var limg := Image.create(128, 64, false, Image.FORMAT_RGB8)
-	limg.fill(Color("#3a2c7a"))
-	for i in range(0, 128, 32):
-		limg.fill_rect(Rect2i(i, 0, 4, 64), Color("#33266e"))
-		limg.fill_rect(Rect2i(i + 4, 0, 2, 64), Color("#4a3c8a"))
-	limg.generate_mipmaps()
-	var lam := U.mat(Color.WHITE, 0.7)
-	lam.albedo_texture = ImageTexture.create_from_image(limg)
-	lam.uv1_triplanar = true
-	lam.uv1_world_triplanar = true
-	lam.uv1_scale = Vector3(0.5, 1.0 / 1.1, 0.5)
-	var trim := U.paint(Color("#f4f1ff"))
+	# rodapé, lambri (madeira pintada) e moldura do teto
+	var lam := U.pbr("PaintedWood008A", Color(0.85, 0.9, 1.0), 1.4, 1.0, true)
+	var trim := U.pbr("PaintedWood009C", Color(0.95, 0.95, 0.97), 1.2, 1.0, true)
 	for s in [[Vector3(0, 0, -RZ), Vector3(RX * 2, 0, 0.04)], [Vector3(0, 0, RZ), Vector3(RX * 2, 0, 0.04)], [Vector3(-RX, 0, 0), Vector3(0.04, 0, RZ * 2)]]:
 		_lambri(s[0], s[1], lam, trim)
 	# leste: pula a parte da janela (o lambri está abaixo dela, então pode ser inteiro)
@@ -231,8 +179,8 @@ func _lambri(c: Vector3, along: Vector3, lam: Material, trim: Material) -> void:
 # ---------------------------------------------------------------- luzes
 func _lights() -> void:
 	moon = DirectionalLight3D.new()
-	moon.light_color = Color("#9fb4ff")
-	moon.light_energy = 1.6
+	moon.light_color = Color("#a9bce8")
+	moon.light_energy = 2.4
 	moon.shadow_enabled = true
 	moon.shadow_bias = 0.03
 	moon.shadow_normal_bias = 1.0
@@ -243,14 +191,21 @@ func _lights() -> void:
 	add_child(moon)
 	moon.look_at_from_position(Vector3(22, 10, 1.5), Vector3(0, 0, 0.9))
 
-	# luz fraquinha rosada de contorno (estilo desenho animado)
-	var rim := DirectionalLight3D.new()
-	rim.light_color = Color("#ff8fc8")
-	rim.light_energy = 0.12
-	rim.shadow_enabled = false
-	rim.light_volumetric_fog_energy = 0.0
-	add_child(rim)
-	rim.look_at_from_position(Vector3(-10, 7, 9), Vector3.ZERO)
+
+
+func _nightlight() -> void:
+	# luz noturna de tomada perto da cama (quarto de criança de verdade tem uma)
+	var nl := U.add(self, U.rbox(0.16, 0.2, 0.06), U.glow(Color("#ffcf8a"), 2.5), Vector3(-1.2, 0.45, -6.97))
+	nl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var l := OmniLight3D.new()
+	l.position = Vector3(-1.2, 0.55, -6.6)
+	l.light_color = Color("#ffbf73")
+	l.light_energy = 1.6
+	l.omni_range = 8.0
+	l.omni_attenuation = 1.6
+	l.shadow_enabled = true
+	add_child(l)
+	nightlight = l
 
 
 func make_lamp(id: String, pos: Vector3, col: Color, energy: float, rng: float, bulb: StandardMaterial3D, glow: Sprite3D) -> void:
@@ -283,12 +238,13 @@ func set_lamp(id: String, on: bool, k := 1.0) -> void:
 func _back_wall() -> void:
 	# CAIXA de brinquedos
 	var chest := group(Vector3(-7.9, 0, -6.3))
-	blk(0, 0, 0, 1.8, 0.85, 1.4, U.wood(Color("#e8833a")), chest)
+	var chest_m := U.pbr("PaintedWood006A", Color.WHITE, 1.2)
+	blk(0, 0, 0, 1.8, 0.85, 1.4, chest_m, chest)
 	for x in [-0.6, 0.0, 0.6]:
-		blk(x, 0.02, 0.71, 0.12, 0.8, 0.04, U.wood(Color("#c9631c")), chest)
+		blk(x, 0.02, 0.71, 0.12, 0.8, 0.04, U.pbr("PaintedWood006A", Color(0.8, 0.75, 0.7), 1.2), chest)
 	blk(0, 0.38, 0.72, 0.38, 0.18, 0.06, U.plastic(Color("#ffd23f")), chest)
 	chest_lid = group(Vector3(0, 0.85, -0.7), chest)
-	blk(0, 0, 0.7, 1.86, 0.18, 1.46, U.wood(Color("#ff9f4a")), chest_lid)
+	blk(0, 0, 0.7, 1.86, 0.18, 1.46, chest_m, chest_lid)
 	blk(0, 0.18, 0.7, 1.2, 0.04, 0.9, U.plastic(Color("#ffd23f")), chest_lid)
 	solid(-8.8, -7.0, -7, -5.6, 0, 1.03)
 
@@ -297,10 +253,10 @@ func _back_wall() -> void:
 		add(U.cyl(0.09, 0.09, 0.3, 8), wood, Vector3(p[0], 0.15, p[1]))
 	blk(-4.4, 0.28, -5.9, 4.2, 0.25, 2.2, wood)
 	blk(-4.4, 0.53, -5.9, 4.0, 0.42, 2.1, U.fabric(Color("#f2efe6")))
-	blk(-4.75, 0.95, -5.85, 3.3, 0.07, 2.16, U.fabric(Color("#ff5d8f")))
-	for x in [-5.9, -4.6, -3.4]:
-		blk(x, 0.955, -5.85, 0.26, 0.075, 2.18, U.fabric(Color("#ffd23f")))
-	var pillow := add(U.sph(0.5, 20, 12), U.fabric(Color.WHITE), Vector3(-2.95, 1.12, -5.9))
+	var duvet := blk(-4.75, 0.93, -5.85, 3.3, 0.12, 2.2, U.pbr("Fabric007", Color(0.95, 0.95, 1.0), 0.9))
+	duvet.scale.y = 1.0
+	blk(-6.25, 0.93, -5.85, 0.3, 0.1, 2.16, U.pbr("Fabric007", Color(0.8, 0.8, 0.9), 0.9))
+	var pillow := add(U.sph(0.5, 24, 14), U.pbr("Fabric001", Color(1, 1, 1), 0.5), Vector3(-2.95, 1.1, -5.9))
 	pillow.scale = Vector3(0.75, 0.38, 1.35)
 	solid(-6.5, -2.3, -7, -4.8, 0, 1.0, {"bouncy": 11.5, "name": "cama"})
 	# cabeceira
@@ -377,9 +333,11 @@ func _back_wall() -> void:
 	var aw := 3.0
 	var ad := 1.3
 	var ah := 4.2
-	blk(ax, 0, az, aw, ah, ad, U.paint(Color("#9b5de5")))
-	blk(ax, ah, az, aw + 0.2, 0.12, ad + 0.15, U.paint(Color("#7b3fc5")))
-	blk(ax, 0, az, aw + 0.08, 0.18, ad + 0.06, U.paint(Color("#7b3fc5")))
+	var arm_m := U.pbr("PaintedWood007A", Color(1.0, 1.0, 1.05), 1.6)
+	var arm_m2 := U.pbr("PaintedWood007A", Color(0.75, 0.75, 0.8), 1.6)
+	blk(ax, 0, az, aw, ah, ad, arm_m)
+	blk(ax, ah, az, aw + 0.2, 0.12, ad + 0.15, arm_m2)
+	blk(ax, 0, az, aw + 0.08, 0.18, ad + 0.06, arm_m2)
 	var inside := blk(ax, 0.2, az + 0.1, aw - 0.2, ah - 0.4, ad - 0.1, U.mat(Color("#2a1650")))
 	inside.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var bar := add(U.cyl(0.03, 0.03, 2.6, 8), U.metal(Color("#cccccc")), Vector3(ax, 3.5, az + 0.25))
@@ -390,21 +348,21 @@ func _back_wall() -> void:
 		sh.rotation.y = PI / 2 * 0.15 * (1 if i % 2 == 1 else -1)
 	for s in [-1, 1]:
 		var piv := group(Vector3(ax + s * aw / 2, 0, az + ad / 2 + 0.02))
-		blk(-s * aw / 4, 0.2, 0.03, aw / 2 - 0.04, ah - 0.4, 0.06, U.paint(Color("#b07cf0")), piv)
-		blk(-s * aw / 4, 0.6, 0.07, aw / 2 - 0.4, ah - 1.4, 0.02, U.paint(Color("#9b5de5")), piv)
-		blk(-s * (aw / 2 - 0.22), 1.9, 0.1, 0.08, 0.5, 0.06, U.metal(Color("#ffd23f"), 0.25), piv)
+		blk(-s * aw / 4, 0.2, 0.03, aw / 2 - 0.04, ah - 0.4, 0.06, U.pbr("PaintedWood007A", Color(1.1, 1.1, 1.15), 1.6), piv)
+		blk(-s * aw / 4, 0.6, 0.07, aw / 2 - 0.4, ah - 1.4, 0.02, arm_m2, piv)
+		blk(-s * (aw / 2 - 0.22), 1.9, 0.1, 0.06, 0.4, 0.06, U.metal(Color("#c9a65a"), 0.3), piv)
 		arm_doors.append({"piv": piv, "s": s, "open": 0.0, "want": 0.0})
 	solid(ax - aw / 2, ax + aw / 2, -7, az + ad / 2, 0, ah + 0.12, {"name": "armario"})
 
 	# CÔMODA com abajur
-	sblk(3.7, 0, -6.5, 2.2, 1.3, 1.0, U.paint(Color("#2ec4b6")))
+	sblk(3.7, 0, -6.5, 2.2, 1.3, 1.0, U.pbr("PaintedWood008A", Color(0.9, 1.0, 0.95), 1.3))
 	drawer = group(Vector3(3.7, 0, -5.98))
 	for i in 3:
 		var y: float = [0.25, 0.65, 1.05][i]
 		var par: Node3D = drawer if i == 1 else self
 		var off := Vector3.ZERO if i == 1 else Vector3(3.7, 0, -5.98)
-		blk(off.x, y, off.z, 2.0, 0.32, 0.06, U.paint(Color("#5fe0d4")), par)
-		add(U.sph(0.06, 8, 6), U.metal(Color("#ffd23f"), 0.25), off + Vector3(0, y + 0.16, 0.05), par)
+		blk(off.x, y, off.z, 2.0, 0.32, 0.06, U.pbr("PaintedWood008A", Color(1.0, 1.08, 1.05), 1.3), par)
+		add(U.sph(0.05, 10, 8), U.metal(Color("#c9a65a"), 0.3), off + Vector3(0, y + 0.16, 0.05), par)
 	add(U.cyl(0.18, 0.22, 0.1, 16), U.plastic(Color.WHITE), Vector3(4.35, 1.35, -6.55))
 	add(U.cyl(0.03, 0.03, 0.45, 8), U.plastic(Color.WHITE), Vector3(4.35, 1.6, -6.55))
 	var shade := U.mat(Color("#ff8fb3"), 0.8)
@@ -508,7 +466,7 @@ func _right_wall() -> void:
 	# JANELA com cortinas: a cidade lá fora
 	var sky_m := U.mat(Color.WHITE)
 	sky_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	sky_m.albedo_texture = _city_tex()
+	sky_m.albedo_texture = load("res://assets/mat/janela_noite.jpg")
 	var sky := MeshInstance3D.new()
 	var sq := QuadMesh.new()
 	sq.size = Vector2(WIN_W + 1.6, WIN_Y1 - WIN_Y0 + 1.2)
@@ -567,13 +525,14 @@ func _right_wall() -> void:
 	var dw := 1.4
 	var dd := 3.0
 	var dh := 1.2
-	blk(dx, dh - 0.1, dz, dw, 0.1, dd, U.paint(Color("#4d8dff")))
+	var desk_m := U.wood(Color("#c09060"))
+	blk(dx, dh - 0.1, dz, dw, 0.1, dd, desk_m)
 	for p in [[-0.62, -1.42], [0.62, -1.42], [-0.62, 1.42], [0.62, 1.42]]:
-		blk(dx + p[0], 0, dz + p[1], 0.1, dh - 0.1, 0.1, U.paint(Color("#2f5fbf")))
-	blk(dx, 0.5, dz + 1.0, 1.3, 0.6, 0.9, U.paint(Color("#6aa5ff")))
+		blk(dx + p[0], 0, dz + p[1], 0.1, dh - 0.1, 0.1, U.wood(Color("#6b4a30")))
+	blk(dx, 0.5, dz + 1.0, 1.3, 0.6, 0.9, desk_m)
 	desk_drawer = group(Vector3(dx - 0.66, 0.8, dz + 1.0))
-	blk(0, -0.12, 0, 0.05, 0.26, 0.8, U.paint(Color("#9cc4ff")), desk_drawer)
-	add(U.sph(0.05, 8, 6), U.metal(Color("#ffd23f"), 0.25), Vector3(-0.05, 0, 0), desk_drawer)
+	blk(0, -0.12, 0, 0.05, 0.26, 0.8, U.wood(Color("#d0a070")), desk_drawer)
+	add(U.sph(0.04, 10, 8), U.metal(Color("#c9a65a"), 0.3), Vector3(-0.05, 0, 0), desk_drawer)
 	solid(dx - dw / 2, dx + dw / 2, dz - dd / 2, dz + dd / 2, 0, dh, {"name": "mesa"})
 	# livros empilhados (degrau)
 	var bc := [Color("#ff5d8f"), Color("#ffd23f"), Color("#2ecc71"), Color("#8a4dff"), Color("#ff9f1c")]
@@ -596,22 +555,10 @@ func _right_wall() -> void:
 	letter_light.omni_range = 3.5
 	letter_light.position = Vector3(7.6, 1.8, 0.5)
 	add_child(letter_light)
-	# luminária
-	add(U.cyl(0.2, 0.22, 0.06, 16), U.plastic(Color("#ffd23f")), Vector3(8.55, dh + 0.03, -0.25))
-	var larm := add(U.rbox(0.05, 0.65, 0.05), U.plastic(Color("#ffd23f")), Vector3(8.5, dh + 0.35, -0.2))
-	larm.rotation.x = 0.0
-	larm.rotation.z = 0.35
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.0
-	cone.bottom_radius = 0.24
-	cone.height = 0.3
-	cone.cap_bottom = false
-	var lshade := U.plastic(Color("#ffd23f"))
-	lshade.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var s1 := add(cone, lshade, Vector3(8.3, dh + 0.7, -0.2))
-	s1.rotation.z = 0.5
+	# luminária articulada (modelo realista)
+	U.model(self, "desk_lamp_arm_01", Vector3(8.5, dh, -0.25), 1.05, -PI / 2)
 	var bulb1 := U.glow(Color("#fff0b0"), 3.0)
-	add(U.sph(0.09, 12, 10), bulb1, Vector3(8.27, dh + 0.6, -0.2)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add(U.sph(0.05, 12, 10), bulb1, Vector3(8.2, dh + 0.62, -0.2)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var g1 := U.glow_sprite(self, Color("#ffd27a"), 1.4, Vector3(8.2, dh + 0.55, -0.2))
 	make_lamp("L1", Vector3(7.95, dh + 0.45, -0.2), Color("#ffd27a"), 2.6, 11.0, bulb1, g1)
 	# lápis e globo
@@ -631,13 +578,8 @@ func _right_wall() -> void:
 	gm.albedo_texture = ImageTexture.create_from_image(gimg)
 	globe_ball = group(Vector3(0, 0.42, 0), globe)
 	add(U.sph(0.2, 18, 14), gm, Vector3.ZERO, globe_ball)
-	# cadeira
-	var chair := group(Vector3(6.75, 0, 0.9))
-	var cp := U.plastic(Color("#ff5d8f"))
-	blk(0, 0.65, 0, 1.0, 0.1, 1.0, cp, chair)
-	for p in [[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42], [0.42, 0.42]]:
-		blk(p[0], 0, p[1], 0.08, 0.65, 0.08, U.plastic(Color("#c43c6b")), chair)
-	blk(-0.46, 0.75, 0, 0.1, 0.9, 1.0, cp, chair)
+	# cadeira de madeira pintada (modelo realista)
+	U.model(self, "painted_wooden_chair_01", Vector3(6.75, 0, 0.9), 1.7, PI / 2)
 	solid(6.25, 7.25, 0.4, 1.4, 0, 0.75, {"name": "cadeira"})
 	solid(6.24, 6.36, 0.4, 1.4, 0.75, 1.65)
 	# prateleira na parede (degrau para o cortineiro)
@@ -695,15 +637,14 @@ func _south_west() -> void:
 				b.rotation.z = 0.2
 			x += bw + 0.02
 	# pufe (quica!)
-	var pufe := add(U.sph(0.85, 24, 16), U.fabric(Color("#8a4dff")), Vector3(-3.3, 0.42, 5.5))
+	var pufe := add(U.sph(0.85, 32, 20), U.pbr("Fabric020", Color(0.95, 0.9, 1.0), 0.5), Vector3(-3.3, 0.42, 5.5))
 	pufe.scale = Vector3(1, 0.55, 1)
 	solid(-4.0, -2.6, 4.8, 6.2, 0, 0.7, {"bouncy": 11.5, "name": "pufe"})
 	# tapete redondo com costura
-	var rugs := [[3.2, Color("#2ec4b6"), 0.01], [2.4, Color("#ffd23f"), 0.015], [1.5, Color("#ff5d8f"), 0.02]]
+	var rugs := [[3.2, "Carpet012", 0.01], [2.4, "Carpet016", 0.015], [1.5, "Carpet013", 0.02]]
 	for r in rugs:
-		var m := U.fabric(r[1])
-		m.uv1_scale = Vector3(14, 14, 14)
-		var rug := add(U.cyl(r[0], r[0], 0.02, 48), m, Vector3(0.5, r[2], 1.2))
+		var m := U.pbr(r[1], Color.WHITE, 1.0, 1.0)
+		var rug := add(U.cyl(r[0], r[0], 0.02, 64), m, Vector3(0.5, r[2], 1.2))
 		rug.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# porta (oeste)
 	door_piv = group(Vector3(-8.95, 0, 2.6))
@@ -726,34 +667,72 @@ func _south_west() -> void:
 	_poster(Vector3(-8.97, 3, -2.6), PI / 2, Vector2(1.6, 2.1), "robo")
 	_poster(Vector3(4, 3, 6.97), PI, Vector2(2.2, 1.5), "planeta")
 	_poster(Vector3(-5.5, 3, 6.97), PI, Vector2(1.6, 1.6), "bola")
-	# luz do teto
-	add(U.cyl(0.02, 0.02, 0.9, 6), U.mat(Color("#222222")), Vector3(0, WH - 0.45, 1.2))
-	var dome := U.plastic(Color("#ffd23f"))
-	dome.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var hs := U.half_sph(0.5)
-	add(hs, dome, Vector3(0, WH - 0.95, 1.2))
+	# luz do teto (luminária pendente realista)
+	U.model(self, "modern_ceiling_lamp_01", Vector3(0, WH - 1.3, 1.2), 1.3)
 	var bulb3 := U.glow(Color("#fff6d8"), 0.05)
-	add(U.sph(0.16, 12, 10), bulb3, Vector3(0, WH - 1.0, 1.2)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add(U.sph(0.12, 12, 10), bulb3, Vector3(0, WH - 1.15, 1.2)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var g3 := U.glow_sprite(self, Color("#fff1c9"), 2.4, Vector3(0, WH - 1.05, 1.2))
 	make_lamp("L3", Vector3(0, WH - 1.4, 1.2), Color("#fff1c9"), 3.2, 22.0, bulb3, g3)
 	# caixa-surpresa (pula quando você chega perto)
 	var jg := group(Vector3(3.3, 0, 4.6))
-	blk(0, 0, 0, 0.7, 0.7, 0.7, U.plastic(Color("#ff5d5d")), jg)
-	blk(0, 0.7, 0, 0.74, 0.06, 0.74, U.plastic(Color("#ffd23f")), jg)
+	var box_m := U.pbr("PaintedWood006A", Color("#a8473f"), 1.0)
+	blk(0, 0, 0, 0.7, 0.7, 0.7, box_m, jg)
+	var trim := U.pbr("Wood026", Color("#c9a46a"), 1.0)
+	for e in [[-1, -1], [-1, 1], [1, -1], [1, 1]]:
+		blk(e[0] * 0.34, 0, e[1] * 0.34, 0.05, 0.7, 0.05, trim, jg)
+	blk(0, 0.7, 0, 0.74, 0.05, 0.74, trim, jg)
+	# manivela do lado
+	var crank_m := U.metal(Color("#b9b2a2"))
+	var ax := add(U.cyl(0.025, 0.025, 0.12, 10), crank_m, Vector3(0.41, 0.42, 0), jg)
+	ax.rotation.z = PI / 2
+	blk(0.47, 0.42, 0, 0.03, 0.22, 0.04, crank_m, jg)
+	var knob := add(U.cyl(0.035, 0.035, 0.1, 12), U.pbr("Wood022", Color.WHITE, 1.0), Vector3(0.52, 0.32, 0), jg)
+	knob.rotation.z = PI / 2
 	var spring := group(Vector3(0, 0.7, 0), jg)
 	spring.visible = false
 	for i in 6:
 		var t := add(U.torus(0.13, 0.03), U.metal(Color("#c9d3e6")), Vector3(0, i * 0.1, 0), spring)
 		t.rotation.x = 0.0
 	var jh := group(Vector3(0, 0.7, 0), spring)
-	add(U.sph(0.26), U.plastic(Color("#fff4c2")), Vector3.ZERO, jh)
-	for s in [-1, 1]:
-		add(U.sph(0.04, 8, 6), dark, Vector3(s * 0.09, 0.05, 0.23), jh)
+	# rosto de porcelana pintado à mão
+	var face := U.paint_tex(256, 128, func(x: int, y: int) -> Color:
+		var u := x / 256.0
+		var v := y / 128.0
+		var c := Color("#efe3cf")
+		for sx in [-1.0, 1.0]:
+			var d := Vector2((u - 0.5 - sx * 0.045) * 2.0, v - 0.44).length()
+			if d < 0.035:
+				c = Color("#1c1418")
+			elif d < 0.05:
+				c = Color("#f7f2ea")
+			var ck := Vector2((u - 0.5 - sx * 0.08) * 2.0, v - 0.56).length()
+			if ck < 0.06:
+				c = c.lerp(Color("#d98a8a"), 0.5 * (1.0 - ck / 0.06))
+		var mu := (u - 0.5) * 2.0
+		var arc := 0.6 + mu * mu * -3.0
+		if absf(mu) < 0.1 and absf(v - arc) < 0.014:
+			c = Color("#8e2a2a")
+		if absf(mu) < 0.012 and v > 0.48 and v < 0.53:
+			c = c.darkened(0.15)
+		return c)
+	var face_m := StandardMaterial3D.new()
+	face_m.albedo_texture = face
+	face_m.roughness = 0.28
+	face_m.clearcoat_enabled = true
+	face_m.clearcoat = 0.6
+	var head := add(U.sph(0.24), face_m, Vector3.ZERO, jh)
+	head.rotation.y = PI
+	# gola de babado
+	for i in 10:
+		var a := i * TAU / 10.0
+		var r := add(U.sph(0.08, 10, 6), U.fabric(Color("#e9e2d6")), Vector3(cos(a) * 0.2, -0.2, sin(a) * 0.2), jh)
+		r.scale = Vector3(1.0, 0.45, 1.0)
 	var hat := CylinderMesh.new()
 	hat.top_radius = 0.0
 	hat.bottom_radius = 0.16
 	hat.height = 0.3
-	add(hat, U.plastic(Color("#8a4dff")), Vector3(0, 0.32, 0), jh)
+	add(hat, U.fabric(Color("#4b3a78")), Vector3(0, 0.3, 0), jh)
+	add(U.sph(0.04, 10, 8), U.fabric(Color("#e9e2d6")), Vector3(0, 0.46, 0), jh)
 	jack = {"g": jg, "spring": spring, "head": jh, "popped": false, "t": 0.0}
 	solid(2.95, 3.65, 4.25, 4.95, 0, 0.76)
 	# chinelos e carrinho
@@ -768,6 +747,19 @@ func _south_west() -> void:
 	for p in [[-0.16, -0.15], [0.16, -0.15], [-0.16, 0.15], [0.16, 0.15]]:
 		var wh := add(U.cyl(0.07, 0.07, 0.05, 10), dark, Vector3(p[0], 0.07, p[1]), car)
 		wh.rotation.x = PI / 2
+
+
+func _props() -> void:
+	# objetos realistas (Poly Haven, CC0) para o quarto parecer de verdade
+	U.model(self, "wall_clock", Vector3(2.4, 3.4, 6.98), 0.5, PI)
+	U.model(self, "boombox", Vector3(2.3, 0, 6.55), 0.55, PI)
+	U.model(self, "rubber_duck_toy", Vector3(-1.4, 2.6, 6.6), 0.35, PI + 0.4)
+	U.model(self, "football", Vector3(-1.2, 0, 3.4), 0.36, 0.3)
+	U.model(self, "cardboard_box_01", Vector3(-8.25, 0, -1.2), 0.0, 0.2, Vector3(0.7, 0.62, 0.9))
+	solid(-8.6, -7.9, -1.65, -0.75, 0, 0.6)
+	U.model(self, "wicker_basket_01", Vector3(-8.2, 0, -4.3), 0.0, 1.2, Vector3(0.7, 0.3, 0.6))
+	U.model(self, "alarm_clock_01", Vector3(2.75, 1.3, -6.35), 0.2, 0.4)
+	U.model(self, "standing_picture_frame_01", Vector3(8.75, 3.07, 4.45), 0.42, -PI / 2)
 
 
 func _poster(pos: Vector3, ry: float, size: Vector2, kind: String) -> void:
@@ -809,6 +801,15 @@ func _poster(pos: Vector3, ry: float, size: Vector2, kind: String) -> void:
 
 # ---------------------------------------------------------------- acabamento
 func _finish() -> void:
+	# reflexos do quarto (metal, verniz e vidro refletem o ambiente)
+	var rp := ReflectionProbe.new()
+	rp.size = Vector3(RX * 2, WH, RZ * 2)
+	rp.position = Vector3(0, WH / 2, 0)
+	rp.box_projection = true
+	rp.interior = true
+	rp.update_mode = ReflectionProbe.UPDATE_ONCE
+	rp.ambient_mode = ReflectionProbe.AMBIENT_ENVIRONMENT
+	add_child(rp)
 	# sombras de contato embaixo dos móveis (deixa tudo "pousado" no chão)
 	var cm := U.mat(Color.BLACK)
 	cm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED

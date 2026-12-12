@@ -26,8 +26,9 @@ var col := Color.WHITE
 
 var bod_m: StandardMaterial3D
 var lid: MeshInstance3D
-var iris: MeshInstance3D
+var iris: Node3D
 var iris_m: StandardMaterial3D
+var eye_sm: ShaderMaterial
 var wings: Array[Node3D] = []
 var bulb_m: StandardMaterial3D
 var fan: MeshInstance3D
@@ -42,18 +43,23 @@ func setup(pts: Array, c: Color) -> void:
 		route.append(Vector3(p[0], 0, p[1]))
 	pos = route[0]
 	pos0 = pos
-	bod_m = U.mat(c, 0.85)
+	bod_m = U.fur(c)
 	bod_m.emission_enabled = true
 	bod_m.emission = Color.WHITE
 	bod_m.emission_energy_multiplier = 0.0
 	U.add(self, U.sph(0.48, 24, 16), bod_m)
-	var eye := U.add(self, U.sph(0.33, 24, 16), U.mat(Color.WHITE, 0.2), Vector3(0, 0.05, 0.3))
-	eye.scale.z = 0.7
-	iris_m = U.mat(Color("#3ee6e0"), 0.2)
-	iris = U.add(self, U.sph(0.17, 16, 12), iris_m, Vector3(0, 0.05, 0.5))
-	iris.scale.z = 0.5
-	var pupil := U.add(iris, U.sph(0.09, 10, 8), U.mat(Color("#120a20"), 0.1), Vector3(0, 0, 0.14))
-	pupil.scale.z = 0.5
+	# olho de verdade (foto de olho projetada numa esfera brilhante)
+	eye_sm = ShaderMaterial.new()
+	eye_sm.shader = load("res://scripts/eyeball.gdshader")
+	eye_sm.set_shader_parameter("eye_tex", load("res://assets/people/tex/brownlight_eye.png"))
+	var eye := MeshInstance3D.new()
+	eye.mesh = U.sph(0.34, 40, 28)
+	eye.material_override = eye_sm
+	eye.position = Vector3(0, 0.05, 0.24)
+	add_child(eye)
+	iris = Node3D.new()
+	add_child(iris)
+	iris_m = U.mat(Color.WHITE)
 	lid = U.add(self, U.half_sph(0.36), bod_m, Vector3(0, 0.05, 0.3))
 	lid.scale = Vector3(1, 1, 0.75)
 	var mouth := U.add(self, U.torus(0.16, 0.025), U.mat(Color("#1d1442")), Vector3(0, -0.25, 0.4))
@@ -65,7 +71,7 @@ func setup(pts: Array, c: Color) -> void:
 		var w := Node3D.new()
 		w.position = Vector3(s * 0.45, 0.1, -0.05)
 		add_child(w)
-		var wm := U.mat(c, 0.6)
+		var wm := U.fabric(c.darkened(0.2))
 		wm.cull_mode = BaseMaterial3D.CULL_DISABLED
 		var wing := U.add(w, U.sph(0.3, 12, 8), wm, Vector3(s * 0.25, 0, 0))
 		wing.scale = Vector3(1, 0.6, 0.12)
@@ -223,7 +229,9 @@ func update(dt: float, stealth: bool) -> int:
 		iris.position.x = clampf(sin(atan2(pp.x - pos.x, pp.z - pos.z) - yaw) * 0.1, -0.1, 0.1)
 	else:
 		iris.position.x = sin(t * 1.3) * 0.08
-	iris_m.albedo_color = Color("#ff2a55") if state == "alert" else Color("#3ee6e0")
+	eye_sm.set_shader_parameter("look", Vector2(iris.position.x * 8.0, 0.0))
+	eye_sm.set_shader_parameter("iris_tint", Color(1.0, 0.15, 0.2, 0.8) if state == "alert" else Color(1, 1, 1, 0))
+	eye_sm.set_shader_parameter("glow", 1.5 if state == "alert" else 0.0)
 	if flash > 0.0:
 		flash -= dt
 		bod_m.emission_energy_multiplier = flash * 4.0

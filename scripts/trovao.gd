@@ -18,7 +18,7 @@ var bolt_m: StandardMaterial3D
 
 
 func setup() -> void:
-	mat = U.mat(Color("#9a93c9"), 0.95)
+	mat = U.fur(Color("#9a93c9"))
 	mat.emission_enabled = true
 	mat.emission = Color("#2b2060")
 	mat.emission_energy_multiplier = 0.6

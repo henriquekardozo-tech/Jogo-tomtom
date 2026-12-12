@@ -27,14 +27,16 @@ func setup(x: float, z: float) -> void:
 	m.uv1_triplanar = false
 	m.uv1_scale = Vector3.ONE
 	m.albedo_texture = sock_tex
+	m.normal_texture = load("res://assets/mat/Fabric026/normal.jpg")
+	m.normal_scale = 1.5
 	var b := U.add(self, U.sph(0.3, 18, 12), m, Vector3(0, 0.3, 0))
 	b.scale = Vector3(1, 0.75, 1.25)
 	b.rotation.x = PI / 2
 	for s in [-1, 1]:
-		var e := U.add(self, U.cyl(0.07, 0.07, 0.03, 12), U.mat(Color("#1d1442"), 0.2), Vector3(s * 0.12, 0.42, 0.32))
+		var e := U.add(self, U.cyl(0.07, 0.07, 0.03, 16), U.plastic(Color("#0d0b10")), Vector3(s * 0.12, 0.42, 0.32))
 		e.rotation.x = PI / 2.4
 		U.add(self, U.sph(0.02, 6, 6), U.glow(Color.WHITE, 1.0), Vector3(s * 0.12 + 0.02, 0.45, 0.35))
-	var lm := U.mat(Color("#1d1442"), 0.6)
+	var lm := U.fabric(Color("#2a2233"))
 	for i in 8:
 		var s := -1 if i < 4 else 1
 		var k := i % 4

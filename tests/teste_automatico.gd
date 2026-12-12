@@ -36,7 +36,7 @@ var total := 0.0
 func _process(dt: float) -> void:
 	t += dt
 	total += dt
-	if total > 240.0:
+	if total > 300.0:
 		say("FALHOU  o teste demorou demais (parou no passo %d, fase '%s')" % [step, G.phase])
 		get_tree().quit(1)
 		return
@@ -201,7 +201,29 @@ func _process(dt: float) -> void:
 				main.interact()
 				_next()
 		19:
-			if G.phase == "end" or t > 5.0:
+			if G.phase == "casa" or t > 5.0:
+				check(G.phase == "casa", "saiu do quarto e chegou na sala")
+				check(main.player.global_position.x < -30.0, "herói está na casa")
+				_next()
+		20:
+			if t > 0.5:
+				main.player.global_position = main.casa.MOM_HOME + Vector3(1.6, 0, 0.4)
+				_next()
+		21:
+			if t > 0.3:
+				var it = main.nearest_inter()
+				check(it != null and it.label == "Conversar com a mamãe", "dá para conversar com a mamãe")
+				main.interact()
+				_next()
+		22:
+			# a mamãe vai sozinha até a caixa de luz
+			if main.casa.lights_k > 0.0 and not mom_far:
+				mom_far = true
+				check(main.casa.mom.global_position.z < -12.0, "mamãe foi sozinha até o fundo do corredor")
+				check(main.player.global_position.z > -6.0, "o herói ficou esperando na sala")
+			if G.phase == "end" or t > 90.0:
+				check(main.casa.lights_k >= 1.0, "a luz da casa voltou")
+				check(main.casa.done, "conversa final com a mamãe")
 				check(G.phase == "end", "fase 1 completa")
 				say("moedas %d, nível %d, xp %d" % [G.coins, G.hero_lv, G.xp])
 				say("RESULTADO: " + ("TUDO CERTO" if ok else "TEM PROBLEMA"))
@@ -209,6 +231,7 @@ func _process(dt: float) -> void:
 
 
 var maxy := 0.0
+var mom_far := false
 var pressed := false
 
 

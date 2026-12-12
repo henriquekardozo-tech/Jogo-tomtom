@@ -11,19 +11,9 @@ const HANG_DROP := 1.45
 const GRAV := 22.0
 
 var body: Node3D
-var hips: Node3D
-var spine: Node3D
-var head: Node3D
-var hair: Node3D
+var human: Human
 var backpack: Node3D
-var LL := {}
-var LR := {}
-var AL := {}
-var AR := {}
-var eyes: Array[MeshInstance3D] = []
-var lashes: Array[MeshInstance3D] = []
 var shadow_blob: MeshInstance3D
-var pm := {}
 
 var arm1: Node3D
 var arm2: Node3D
@@ -76,70 +66,13 @@ func _ready() -> void:
 func _build_model() -> void:
 	body = Node3D.new()
 	add_child(body)
-	var H: Dictionary = G.hero
-	pm = {
-		"skin": U.mat(H.skin, 0.55),
-		"shirt": U.fabric(H.shirt),
-		"pants": U.fabric(Color("#2d3561")),
-		"hair": U.mat(H.hair, 0.5),
-		"shoe": U.plastic(Color("#f4f4f4")),
-		"sole": U.plastic(Color("#ff5d8f")),
-		"eye": U.mat(Color("#111111"), 0.1),
-		"white": U.mat(Color.WHITE, 0.2),
-	}
-	(pm.skin as StandardMaterial3D).rim_enabled = true
-	(pm.skin as StandardMaterial3D).rim = 0.25
-	(pm.skin as StandardMaterial3D).subsurf_scatter_enabled = true
-	(pm.skin as StandardMaterial3D).subsurf_scatter_strength = 0.3
-	hips = _g(body, Vector3(0, 0.64, 0))
-	spine = _g(hips, Vector3(0, 0.02, 0))
-	LL = _leg(-0.15)
-	LR = _leg(0.15)
-	U.add(spine, U.rbox(0.72, 0.66, 0.42), pm.shirt, Vector3(0, 0.34, 0))
-	U.add(spine, U.rbox(0.74, 0.14, 0.44), pm.pants, Vector3(0, 0.02, 0))
-	U.add(spine, U.rbox(0.3, 0.22, 0.03), U.mat(Color("#ffd23f"), 0.6), Vector3(0, 0.42, 0.215))
-	AL = _arm(-0.47)
-	AR = _arm(0.47)
-	var neck := _g(spine, Vector3(0, 0.7, 0))
-	U.add(neck, U.cyl(0.1, 0.11, 0.12, 10), pm.skin, Vector3(0, 0.04, 0))
-	head = _g(neck, Vector3(0, 0.37, 0))
-	U.add(head, U.sph(0.4, 32, 20), pm.skin)
-	var girl: bool = H.gender == "Menina"
-	for s in [-1, 1]:
-		var w := U.add(head, U.sph(0.08, 14, 10), pm.white, Vector3(s * 0.14, 0.04, 0.33))
-		w.scale.z = 0.6
-		var e := U.add(head, U.sph(0.055, 12, 10), pm.eye, Vector3(s * 0.14, 0.04, 0.375))
-		eyes.append(e)
-		U.add(head, U.sph(0.018, 6, 6), U.glow(Color.WHITE, 1.0), Vector3(s * 0.14 + 0.02, 0.07, 0.42))
-		U.add(head, U.sph(0.06, 8, 6), U.mat(Color("#ff9aa8"), 0.8), Vector3(s * 0.24, -0.1, 0.3))
-		var ear := U.add(head, U.sph(0.07, 10, 8), pm.skin, Vector3(s * 0.4, 0, 0))
-		ear.scale = Vector3(0.5, 1, 0.8)
-		var brow := U.add(head, U.rbox(0.13, 0.03, 0.03), pm.hair, Vector3(s * 0.14, 0.15, 0.37))
-		brow.rotation.z = -s * 0.12
-		if girl:
-			for k in 3:
-				var l := U.add(head, U.rbox(0.012, 0.05, 0.012), pm.eye, Vector3(s * (0.17 + k * 0.025), 0.1, 0.36))
-				l.rotation.z = -s * (0.3 + k * 0.25)
-				lashes.append(l)
-	U.add(head, U.sph(0.045, 8, 6), pm.skin, Vector3(0, -0.04, 0.4))
-	U.add(head, U.rbox(0.14, 0.035, 0.03), U.mat(Color("#5a1d1d")), Vector3(0, -0.16, 0.37))
-	hair = _g(head, Vector3.ZERO)
-	build_hair()
-	# mochila de tecnologia
-	backpack = _g(spine, Vector3(0, -0.66, 0))
-	backpack.visible = false
-	U.add(backpack, U.rbox(0.5, 0.55, 0.2), U.metal(Color("#8a93a6"), 0.35), Vector3(0, 1.05, -0.3))
-	U.add(backpack, U.rbox(0.08, 0.5, 0.06), U.fabric(Color("#1d1442")), Vector3(-0.2, 1.1, 0))
-	U.add(backpack, U.rbox(0.08, 0.5, 0.06), U.fabric(Color("#1d1442")), Vector3(0.2, 1.1, 0))
-	var core := U.add(backpack, U.cyl(0.11, 0.11, 0.05, 18), U.glow(Color("#3ee6e0"), 3.0), Vector3(0, 1.05, -0.41))
-	core.rotation.x = PI / 2
-	U.outline_tree(body, 0.015)
+	_make_human()
 	# braços mecânicos
-	arm1 = _mk_arm(1, 0, "fight", Color("#ff9f4a"))
-	arm2 = _mk_arm(-1, 0, "fight", Color("#e6d3c9"))
-	armh = _mk_arm(1, 1, "hook", Color("#ffe08a"))
-	armg = _mk_arm(-1, 1, "grab", Color("#b8f5c0"))
-	# sombra redonda embaixo (ajuda a saber onde vai cair)
+	arm1 = _mk_arm(1, 0, "fight", Color("#c9772e"))
+	arm2 = _mk_arm(-1, 0, "fight", Color("#9aa3ad"))
+	armh = _mk_arm(1, 1, "hook", Color("#b8962e"))
+	armg = _mk_arm(-1, 1, "grab", Color("#5f8f68"))
+	# sombra suave embaixo (ajuda a saber onde vai cair)
 	shadow_blob = MeshInstance3D.new()
 	var pmesh := PlaneMesh.new()
 	pmesh.size = Vector2(0.9, 0.9)
@@ -148,12 +81,44 @@ func _build_model() -> void:
 	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	sm.albedo_texture = U.tex("glow")
-	sm.albedo_color = Color(0, 0, 0, 0.45)
+	sm.albedo_color = Color(0, 0, 0, 0.3)
 	sm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	shadow_blob.material_override = sm
 	shadow_blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	shadow_blob.top_level = true
 	add_child(shadow_blob)
+
+
+## Cria (ou recria) a pessoa de acordo com o gênero escolhido.
+func _make_human() -> void:
+	var k := "hero_girl" if G.hero.gender == "Menina" else "hero_boy"
+	if human != null and human.kind == k:
+		return
+	var was_visible := backpack != null and backpack.visible
+	if human != null:
+		human.queue_free()
+		human = null
+	human = Human.new()
+	body.add_child(human)
+	human.setup(k)
+	# mochila de tecnologia presa nas costas (acompanha o corpo)
+	var att := BoneAttachment3D.new()
+	att.bone_name = "UpperChest"
+	human.skel.add_child(att)
+	backpack = Node3D.new()
+	att.add_child(backpack)
+	backpack.scale = Vector3.ONE / Human.K
+	backpack.visible = was_visible
+	var shell := U.metal(Color("#5d636b"), 0.38)
+	var strap := U.fabric(Color("#23262b"))
+	U.add(backpack, U.rbox(0.42, 0.48, 0.17), shell, Vector3(0, 0.02, -0.22))
+	U.add(backpack, U.rbox(0.36, 0.1, 0.12), U.metal(Color("#8a9099"), 0.3), Vector3(0, 0.28, -0.22))
+	for sx in [-0.13, 0.13]:
+		U.add(backpack, U.rbox(0.06, 0.42, 0.04), strap, Vector3(sx, 0.05, -0.04))
+	var core := U.add(backpack, U.cyl(0.07, 0.07, 0.04, 20), U.glow(Color("#3ee6e0"), 2.2), Vector3(0, 0.04, -0.315))
+	core.rotation.x = PI / 2
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	apply_look()
 
 
 func _mk_arm(s: int, t: int, role: String, tint: Color) -> Node3D:
@@ -164,87 +129,15 @@ func _mk_arm(s: int, t: int, role: String, tint: Color) -> Node3D:
 	return a
 
 
-func _g(parent: Node3D, pos: Vector3) -> Node3D:
-	var n := Node3D.new()
-	n.position = pos
-	parent.add_child(n)
-	return n
-
-
-func _leg(sx: float) -> Dictionary:
-	var thigh := _g(hips, Vector3(sx, 0, 0))
-	U.add(thigh, U.rbox(0.24, 0.34, 0.26), pm.pants, Vector3(0, -0.15, 0))
-	var knee := _g(thigh, Vector3(0, -0.31, 0))
-	U.add(knee, U.sph(0.115, 12, 10), pm.pants)
-	U.add(knee, U.rbox(0.21, 0.26, 0.23), pm.pants, Vector3(0, -0.13, 0))
-	var foot := _g(knee, Vector3(0, -0.27, 0))
-	U.add(foot, U.rbox(0.25, 0.11, 0.38), pm.shoe, Vector3(0, -0.02, 0.06))
-	U.add(foot, U.rbox(0.26, 0.04, 0.4), pm.sole, Vector3(0, -0.08, 0.06))
-	return {"thigh": thigh, "knee": knee, "foot": foot}
-
-
-func _arm(sx: float) -> Dictionary:
-	var sh := _g(spine, Vector3(sx, 0.6, 0))
-	U.add(sh, U.sph(0.12, 12, 10), pm.shirt)
-	U.add(sh, U.rbox(0.2, 0.27, 0.22), pm.shirt, Vector3(0, -0.13, 0))
-	var el := _g(sh, Vector3(0, -0.27, 0))
-	U.add(el, U.sph(0.09, 10, 8), pm.skin)
-	U.add(el, U.rbox(0.15, 0.22, 0.16), pm.skin, Vector3(0, -0.11, 0))
-	var hand := _g(el, Vector3(0, -0.25, 0))
-	var hm := U.add(hand, U.sph(0.1, 12, 10), pm.skin)
-	hm.scale = Vector3(1, 1.1, 0.8)
-	U.add(hand, U.sph(0.045, 8, 6), pm.skin, Vector3(-0.07 if sx > 0 else 0.07, 0.02, 0.04))
-	return {"sh": sh, "el": el, "hand": hand}
-
-
-func build_hair() -> void:
-	for c in hair.get_children():
-		c.queue_free()
-	var st: String = G.hero.style
-	if st == "Careca":
-		return
-	var cap := U.add(hair, U.half_sph(0.43), pm.hair, Vector3(0, 0.02, -0.03))
-	cap.rotation.x = -0.25
-	if st == "Espetado":
-		for i in 7:
-			var a := i / 7.0 * TAU
-			var cone := CylinderMesh.new()
-			cone.top_radius = 0.0
-			cone.bottom_radius = 0.1
-			cone.height = 0.3
-			var c := U.add(hair, cone, pm.hair, Vector3(cos(a) * 0.22, 0.4, sin(a) * 0.2 - 0.05))
-			c.rotation = Vector3(sin(a) * 0.5, 0, -cos(a) * 0.5)
-	elif st == "Longo":
-		U.add(hair, U.rbox(0.78, 0.75, 0.22), pm.hair, Vector3(0, -0.25, -0.25))
-		U.add(hair, U.rbox(0.14, 0.6, 0.3), pm.hair, Vector3(-0.38, -0.2, 0))
-		U.add(hair, U.rbox(0.14, 0.6, 0.3), pm.hair, Vector3(0.38, -0.2, 0))
-	elif st == "Coque":
-		U.add(hair, U.sph(0.19, 14, 10), pm.hair, Vector3(0, 0.42, -0.25))
-	elif st == "Cacheado":
-		for i in 14:
-			var a := i / 14.0 * TAU
-			var r := 0.38 + (i % 2) * 0.04
-			U.add(hair, U.sph(0.12, 10, 8), pm.hair, Vector3(cos(a) * r * 0.9, 0.22 + (i % 3) * 0.06, sin(a) * r * 0.9 - 0.04))
-	if G.hero.gender == "Menina" and st != "Careca":
-		U.add(hair, U.sph(0.07, 10, 8), U.plastic(Color("#ff5d8f")), Vector3(0.28, 0.32, 0.2))
-	U.outline_tree(hair, 0.015)
-
-
-## Atualiza cores e cabelo depois que o jogador escolhe na tela de criação.
+## Atualiza pele, cabelo e roupa depois que o jogador escolhe na tela de criação.
 func apply_look() -> void:
-	(pm.skin as StandardMaterial3D).albedo_color = G.hero.skin
-	(pm.shirt as StandardMaterial3D).albedo_color = G.hero.shirt
-	(pm.hair as StandardMaterial3D).albedo_color = G.hero.hair
-	var girl: bool = G.hero.gender == "Menina"
-	if girl and lashes.is_empty():
-		for s in [-1, 1]:
-			for k in 3:
-				var l := U.add(head, U.rbox(0.012, 0.05, 0.012), pm.eye, Vector3(s * (0.17 + k * 0.025), 0.1, 0.36))
-				l.rotation.z = -s * (0.3 + k * 0.25)
-				lashes.append(l)
-	for l in lashes:
-		l.visible = girl
-	build_hair()
+	if human == null:
+		return
+	if human.kind != ("hero_girl" if G.hero.gender == "Menina" else "hero_boy"):
+		_make_human()
+		return
+	var H: Dictionary = G.hero
+	human.set_look(G.skin_index(H.skin), G.HAIR_MAP.get(H.style, "short02"), H.hair, G.OUTFIT_MAP.get(H.outfit, "2"))
 
 
 # ---------------------------------------------------------------- entrada
@@ -364,7 +257,6 @@ func _update_walk(dt: float) -> void:
 				Sfx.play("step", randf_range(0.9, 1.1))
 	spd = minf(1.0, m.length()) if moving else 0.0
 	squash = maxf(0.0, squash - dt)
-	body.scale = Vector3(1 + squash * 0.4, 1 - squash * 0.5, 1 + squash * 0.4)
 	if invuln > 0.0:
 		invuln -= dt
 		body.visible = int(invuln * 12) % 2 == 0 or invuln <= 0.0
@@ -639,164 +531,55 @@ func reset_moves() -> void:
 	vy = 0.0
 
 
-# ---------------------------------------------------------------- animação procedural do corpo
+# ---------------------------------------------------------------- animação do corpo (captura de movimento)
 func _animate(dt: float) -> void:
-	var mode := "ground"
-	var o := {"speed": spd, "sneak": G.sneaking}
-	if climb != null:
-		mode = "climb"
-		o.p = minf(1.0, climb.t / 0.6)
-	elif zip != null:
-		mode = "zip"
-	elif hang != null:
-		mode = "hang"
-		o.along = hang.along
-	elif not on_ground:
-		mode = "air"
-	o.vy = vy
-	_rig_pose(dt, mode, o)
-
-
-func _rig_pose(dt: float, mode: String, o: Dictionary) -> void:
 	RG.t += dt
 	RG.land = maxf(0.0, RG.land - dt * 3.2)
 	RG.atk = maxf(0.0, RG.atk - dt * 4.0)
 	RG.hurt = maxf(0.0, RG.hurt - dt * 2.5)
-	var T := {"hipY": 0.64, "lean": 0.04, "twist": 0.0, "roll": 0.0, "tL": 0.0, "kL": 0.06, "tR": 0.0, "kR": 0.06, "fL": 0.0, "fR": 0.0,
-		"sLx": 0.05, "sLz": -0.1, "eL": -0.2, "sRx": 0.05, "sRz": 0.1, "eR": -0.2, "hX": 0.0, "hY": 0.0, "br": 0.0}
-	var rate := 14.0
-	if mode == "ground":
-		var sp: float = o.speed
-		if sp > 0.05:
-			RG.walk += dt * (6.2 if o.sneak else 10.8) * maxf(0.6, sp)
-			var s := sin(RG.walk)
-			var c := cos(RG.walk)
-			var A: float = 0.5 if o.sneak else 0.25 + 0.6 * sp
-			T.tL = s * A
-			T.tR = -s * A
-			T.kL = 0.12 + maxf(0.0, -c) * 1.25 * A
-			T.kR = 0.12 + maxf(0.0, c) * 1.25 * A
-			T.fL = -T.tL * 0.3
-			T.fR = -T.tR * 0.3
-			T.sLx = -s * A * 0.95
-			T.sRx = s * A * 0.95
-			T.eL = -(0.35 + 0.7 * A)
-			T.eR = T.eL
-			T.sLz = -0.15
-			T.sRz = 0.15
-			T.hipY = 0.62 + absf(c) * 0.05 * A
-			T.lean = 0.06 + 0.2 * sp
-			T.twist = s * 0.14 * A
-			T.hX = -0.05
-		else:
-			var b := sin(RG.t * 2.0)
-			T.br = b * 0.012
-			T.sLx = 0.06 + b * 0.03
-			T.sRx = 0.06 - b * 0.03
-			T.lean = 0.03 + b * 0.01
-			RG.idle += dt
-			T.hY = sin(RG.idle * 0.45) * 0.45 * maxf(0.0, sin(RG.idle * 0.2))
-			T.hX = sin(RG.idle * 0.3) * 0.06
-		if o.sneak:
-			T.hipY -= 0.15
-			T.lean += 0.4
-			T.tL -= 0.55
-			T.tR -= 0.55
-			T.kL += 0.75
-			T.kR += 0.75
-			T.fL -= 0.2
-			T.fR -= 0.2
-			T.sLx = -0.7 + T.sLx * 0.3
-			T.sRx = -0.7 + T.sRx * 0.3
-			T.eL = -1.35
-			T.eR = -1.35
-			T.sLz = -0.25
-			T.sRz = 0.25
-			T.hX = -0.3
-	elif mode == "air":
-		rate = 10.0
-		if o.vy > 1.5:
-			T.merge({"tL": -1.0, "kL": 1.5, "tR": 0.35, "kR": 0.55, "sLx": -2.4, "sRx": -0.4, "sLz": -0.3, "sRz": 0.6, "eL": -0.4, "eR": -0.9, "lean": 0.1, "fL": 0.3}, true)
-		else:
-			var f := sin(RG.t * 14.0) * 0.25
-			T.merge({"tL": -0.4, "kL": 0.6, "tR": 0.15, "kR": 0.35, "sLz": -1.25 + f, "sRz": 1.25 - f, "sLx": -0.4, "sRx": -0.4, "eL": -0.5, "eR": -0.5, "lean": -0.05, "hX": 0.15}, true)
-	elif mode == "hang":
-		rate = 9.0
-		var al: float = o.get("along", 0.0)
-		var w := sin(RG.t * 3.0)
-		T.merge({"sLx": -2.95, "sRx": -2.95, "sLz": -0.18, "sRz": 0.18, "eL": -0.15, "eR": -0.15}, true)
-		T.tL = -al * 0.9 + w * 0.18
-		T.tR = -al * 0.9 - w * 0.18
-		T.kL = 0.3 + maxf(0.0, al) * 0.6
-		T.kR = 0.45 + maxf(0.0, al) * 0.6
-		T.lean = -al * 0.35
-		T.hX = -0.25
-		T.fL = 0.4
-		T.fR = 0.4
-	elif mode == "zip":
-		T.merge({"sLx": -2.7, "sRx": -2.2, "sLz": -0.3, "sRz": 0.3, "tL": 0.5, "kL": 0.9, "tR": 0.2, "kR": 0.6, "lean": -0.2, "hX": -0.3}, true)
-	elif mode == "climb":
-		rate = 18.0
-		var p: float = o.p
+	var h := human
+	var up := 0.0
+	var v := spd * (2.4 if G.sneaking else 4.8)
+	if G.phase == "menu":
+		h.play("Idle")
+	elif RG.hurt > 0.55:
+		h.play("Hit_Chest", 0.08)
+	elif climb != null:
+		var p := minf(1.0, climb.t / 0.6)
 		if p < 0.4:
-			T.merge({"sLx": -2.9, "sRx": -2.9, "eL": -0.2, "eR": -0.2, "tL": 0.1, "kL": 0.4, "tR": -0.1, "kR": 0.3, "lean": 0.1, "hX": -0.3}, true)
+			h.play("Jump", 0.1)
+			up = 1.0
 		else:
-			var q := (p - 0.4) / 0.6
-			T.sLx = lerpf(-2.9, -0.4, q)
-			T.sRx = T.sLx
-			T.eL = -1.6 * sin(q * PI) - 0.2
-			T.eR = T.eL
-			T.tL = lerpf(-1.5, -0.2, q)
-			T.kL = lerpf(1.9, 0.3, q)
-			T.tR = lerpf(0.6, 0.0, q)
-			T.kR = lerpf(1.0, 0.2, q)
-			T.lean = 0.6 * (1.0 - q) + 0.05
-			T.hX = -0.1
-	if RG.land > 0.0:
-		var l: float = RG.land
-		T.hipY -= 0.2 * l
-		T.kL += 0.9 * l
-		T.kR += 0.9 * l
-		T.tL -= 0.45 * l
-		T.tR -= 0.45 * l
-		T.lean += 0.25 * l
-		T.sLz -= 0.3 * l
-		T.sRz += 0.3 * l
-	if RG.atk > 0.0:
-		var a := sin(RG.atk * PI)
-		T.twist += -0.55 * a * RG.atk_side
-		T.lean += 0.12 * a
-		T.sLx += -0.8 * a if RG.atk_side > 0 else 0.3 * a
-		T.sRx += -0.8 * a if RG.atk_side < 0 else 0.3 * a
-	if RG.hurt > 0.0:
-		T.lean -= 0.5 * RG.hurt
-		T.sLz -= 0.8 * RG.hurt
-		T.sRz += 0.8 * RG.hurt
-		T.hX += 0.3 * RG.hurt
-	var dy := wrapf(yaw - RG.prev_yaw, -PI, PI)
-	RG.prev_yaw = yaw
-	RG.roll = lerpf(RG.roll, clampf(-dy / maxf(dt, 1e-3) * 0.04, -0.25, 0.25) * (spd if mode == "ground" else 0.0), minf(1.0, dt * 6.0))
-	T.roll = RG.roll
-	if cur.is_empty():
-		cur = T.duplicate()
-	var k := minf(1.0, dt * rate)
-	for key in T:
-		cur[key] += (T[key] - cur[key]) * k
-	var C := cur
-	hips.position.y = C.hipY
-	spine.rotation = Vector3(C.lean, C.twist, C.roll)
-	spine.scale = Vector3(1, 1 + C.br, 1)
-	LL.thigh.rotation.x = C.tL
-	LL.knee.rotation.x = C.kL
-	LL.foot.rotation.x = C.fL
-	LR.thigh.rotation.x = C.tR
-	LR.knee.rotation.x = C.kR
-	LR.foot.rotation.x = C.fR
-	AL.sh.rotation = Vector3(C.sLx, 0, C.sLz)
-	AL.el.rotation.x = C.eL
-	AR.sh.rotation = Vector3(C.sRx, 0, C.sRz)
-	AR.el.rotation.x = C.eR
-	head.rotation = Vector3(C.hX, C.hY, 0)
-	var blink := fmod(RG.t, 3.7) < 0.12
-	for e in eyes:
-		e.scale.y = 0.15 if blink else 1.0
+			h.play("NinjaJump_Land", 0.15)
+			up = maxf(0.0, 1.0 - (p - 0.4) * 3.0)
+	elif zip != null:
+		h.play("Jump", 0.15)
+		up = 1.0
+	elif hang != null:
+		h.play("NinjaJump_Idle", 0.2)
+		up = 1.0
+	elif not on_ground:
+		if jumps >= 2 and vy > 0.0:
+			h.play("NinjaJump_Start", 0.1, 1.3)
+		elif vy > 2.0:
+			h.play("Jump_Start", 0.1, 1.2)
+		else:
+			h.play("Jump", 0.25)
+	elif RG.land > 0.55 and spd < 0.3:
+		h.play("Jump_Land", 0.08, 1.4)
+	elif RG.atk > 0.3 and spd < 0.4:
+		h.play("Punch_Jab" if RG.atk_side > 0 else "Punch_Cross", 0.08, 1.5)
+	elif G.sneaking:
+		if spd > 0.05:
+			h.play("Crouch_Fwd", 0.2, clampf(v / 1.6, 0.6, 1.8))
+		else:
+			h.play("Crouch_Idle", 0.25)
+	elif spd > 0.05:
+		if v < 2.6:
+			h.play("Walk", 0.2, clampf(v / 1.9, 0.6, 1.6))
+		else:
+			h.play("Jog_Fwd", 0.2, clampf(v / 4.3, 0.7, 1.5))
+	else:
+		h.play("Idle", 0.25)
+	h.arms_up = lerpf(h.arms_up, up, minf(1.0, dt * 12.0))
+	h.tick(dt)

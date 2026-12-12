@@ -60,6 +60,10 @@ var beam_m: StandardMaterial3D
 var slam_ring: MeshInstance3D
 var slam_m: StandardMaterial3D
 var inter: Array = []
+var casa: Node3D
+var cam_box := Rect2(-G.RX + 0.35, -G.RZ + 0.35, G.RX * 2 - 0.7, G.RZ * 2 - 0.7)
+var cam_center := Vector3(0, 0, 1.667)
+var cam_focus: Node3D = null
 var once := {}
 var timers: Array = []
 var dq: Array = []
@@ -113,6 +117,9 @@ func _ready() -> void:
 	ui.look_changed.connect(func(): player.apply_look())
 	_objects()
 	_enemies()
+	casa = load("res://scripts/casa.gd").new()
+	add_child(casa)
+	casa.build(self)
 	_interactions()
 	apply_quality()
 	room.set_lamp("L1", true, 0.5)
@@ -230,14 +237,14 @@ func _environment() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("#120c2c")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#6f5fd0")
+	env.ambient_light_color = Color("#56608a")
 	env.ambient_light_energy = 0.55
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.1
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.55
 	env.tonemap_white = 6.0
 	env.glow_enabled = true
-	env.glow_intensity = 0.7
-	env.glow_bloom = 0.08
+	env.glow_intensity = 0.45
+	env.glow_bloom = 0.03
 	env.glow_hdr_threshold = 1.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.set_glow_level(0, 0.0)
@@ -256,8 +263,16 @@ func _environment() -> void:
 	env.volumetric_fog_anisotropy = 0.5
 	env.volumetric_fog_length = 30.0
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.12
-	env.adjustment_contrast = 1.05
+	env.adjustment_saturation = 1.0
+	env.adjustment_contrast = 1.04
+	env.sdfgi_use_occlusion = true
+	env.sdfgi_min_cell_size = 0.15
+	env.sdfgi_cascades = 2
+	env.sdfgi_energy = 0.9
+	env.sdfgi_bounce_feedback = 0.5
+	env.ssr_max_steps = 48
+	env.ssr_fade_in = 0.2
+	env.ssr_fade_out = 2.0
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -270,8 +285,10 @@ func apply_quality() -> void:
 	env.glow_enabled = q != "leve"
 	env.ssao_enabled = fp and q == "alto"
 	env.ssil_enabled = fp and q == "alto"
+	env.sdfgi_enabled = fp and q == "alto"
+	env.ssr_enabled = fp and q == "alto"
 	env.volumetric_fog_enabled = fp and q != "leve"
-	env.ambient_light_energy = (0.55 if fp else 0.75) * ambient_k
+	env.ambient_light_energy = (0.8 if fp else 0.95) * ambient_k
 	vp.msaa_3d = Viewport.MSAA_4X if q == "alto" else Viewport.MSAA_DISABLED
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if q == "alto" else Viewport.SCREEN_SPACE_AA_FXAA
 	vp.scaling_3d_scale = 1.0 if q == "alto" else (0.85 if q == "medio" else 0.7)
@@ -291,12 +308,19 @@ func cycle_quality() -> void:
 	toast({"alto": "Gráficos: ALTO", "medio": "Gráficos: MÉDIO", "leve": "Gráficos: LEVE (mais rápido)"}[G.quality], 1.6)
 
 
+## Coloca a câmera direto atrás do herói (sem deslizar), usado ao trocar de lugar.
+func snap_camera() -> void:
+	cam_pivot.global_position = player.global_position + Vector3(0, 1.5, 0)
+	cam_pivot.rotation = Vector3(-cam_pitch, cam_yaw, 0)
+
+
 func dark_room(k: float, purple := false) -> void:
 	ambient_k = k
 	var fp := RenderingServer.get_current_rendering_method() == "forward_plus"
-	env.ambient_light_energy = (0.55 if fp else 0.75) * k
-	env.ambient_light_color = Color("#6a4ab8") if purple else Color("#6f5fd0")
-	room.moon.light_energy = 1.6 * clampf(k * 1.1, 0.5, 1.2)
+	env.ambient_light_energy = (0.8 if fp else 0.95) * k
+	env.ambient_light_color = Color("#4b3f7a") if purple else Color("#56608a")
+	room.moon.light_energy = 2.4 * clampf(k * 1.1, 0.5, 1.2)
+	room.nightlight.light_energy = 1.6 if k >= 0.9 else 0.0
 
 
 # ---------------------------------------------------------------- câmera
@@ -345,6 +369,9 @@ func _update_camera(dt: float) -> void:
 	var aspect := get_viewport().get_visible_rect().size.aspect()
 	var dist := 8.0 if aspect < 1.0 else 6.4
 	var tgt2 := Vector3(pp.x, pp.y + 1.5, pp.z)
+	if cam_focus != null:
+		var fp := cam_focus.global_position
+		tgt2 = Vector3(fp.x, fp.y + 1.9, fp.z)
 	var rs := Vector2(Input.get_axis("cam_esq", "cam_dir"), Input.get_axis("cam_cima", "cam_baixo"))
 	if rs.length() > 0.15:
 		cam_yaw -= rs.x * dt * 2.6
@@ -352,11 +379,11 @@ func _update_camera(dt: float) -> void:
 		last_drag = G.time
 	# perto da parede, gira a câmera devagar para o meio do quarto (se ninguém estiver mexendo nela)
 	var want := tgt2 + Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch)) * dist
-	var cx := clampf(want.x, -G.RX + 0.35, G.RX - 0.35)
-	var cz := clampf(want.z, -G.RZ + 0.35, G.RZ - 0.35)
+	var cx := clampf(want.x, cam_box.position.x, cam_box.end.x)
+	var cz := clampf(want.z, cam_box.position.y, cam_box.end.y)
 	var squeezed := Vector2(cx - tgt2.x, cz - tgt2.z).length() / maxf(0.01, Vector2(want.x - tgt2.x, want.z - tgt2.z).length())
 	if squeezed < 0.7 and G.time - last_drag > 2.5 and not G.paused():
-		var cy := atan2(-pp.x * 0.6, -pp.z * 0.6 + 1.0)
+		var cy := atan2((cam_center.x - pp.x) * 0.6, (cam_center.z - pp.z) * 0.6)
 		cam_yaw = G.lerp_ang(cam_yaw, cy, dt * 0.9)
 	spring.spring_length = lerpf(spring.spring_length, dist, minf(1.0, dt * 4.0))
 	cam_pivot.global_position = cam_pivot.global_position.lerp(tgt2, minf(1.0, dt * 10.0))
@@ -369,11 +396,14 @@ func _update_camera(dt: float) -> void:
 
 # ---------------------------------------------------------------- objetos do jogo
 func _objects() -> void:
-	coin_mesh = U.cyl(0.24, 0.24, 0.07, 24)
-	coin_mat = U.mat(Color("#ffc93c"), 0.22, 0.8)
+	coin_mesh = U.cyl(0.19, 0.19, 0.035, 32)
+	coin_mat = U.mat(Color("#e9b949"), 0.28, 1.0)
+	coin_mat.normal_enabled = true
+	coin_mat.normal_texture = load("res://assets/mat/Paper001/normal.jpg")
+	coin_mat.normal_scale = 0.25
 	coin_mat.emission_enabled = true
-	coin_mat.emission = Color("#d99a00")
-	coin_mat.emission_energy_multiplier = 0.5
+	coin_mat.emission = Color("#8a5a00")
+	coin_mat.emission_energy_multiplier = 0.35
 	# moedas iniciais: chão e uma trilha pelos lugares altos ensinando o caminho
 	for p in [[0,0,3.6],[-1.5,0,-0.6],[2.2,0,-1.8],[-6.8,0,3.6],[5.2,0,-2],[1.6,0,5.2],[-4.5,0,1.5],[4.8,0,2.6],
 			[-5.6,1,-5.4],[-4.4,1,-5.4],[-3.3,1,-5.4],[-7.9,1.03,-6.2],[-2.2,2.03,-5.5],[-3.0,3.12,-6.5],[-0.9,4.32,-6.3],[0.7,4.32,-6.3],
@@ -493,7 +523,7 @@ func _toy_block(col: Color, size: float) -> RigidBody3D:
 	pmat.bounce = 0.25
 	pmat.friction = 0.8
 	rb.physics_material_override = pmat
-	var m := U.plastic(col)
+	var m := U.paint(col)
 	U.add(rb, U.rbox(size, size, size), m)
 	add_child(rb)
 	return rb
@@ -509,27 +539,13 @@ func _make_grab(kind: String, x: float, z: float, col: Color) -> void:
 		var bs := BoxShape3D.new()
 		bs.size = Vector3.ONE * 0.42
 		cs.shape = bs
-		var m := U.plastic(col)
-		var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
-		img.fill(col)
-		img.fill_rect(Rect2i(8, 8, 48, 48), col.lightened(0.25))
-		img.fill_rect(Rect2i(14, 14, 36, 36), col)
-		img.generate_mipmaps()
-		m.albedo_texture = ImageTexture.create_from_image(img)
-		U.add(rb, U.rbox(0.42, 0.42, 0.42), m)
+		U.add(rb, U.rbox(0.42, 0.42, 0.42), U.paint(col))
 	elif kind == "bola":
 		var ss := SphereShape3D.new()
 		ss.radius = 0.27
 		cs.shape = ss
 		r = 0.27
-		var m2 := U.plastic(Color.WHITE)
-		var img2 := Image.create(64, 32, false, Image.FORMAT_RGBA8)
-		img2.fill(Color.WHITE)
-		for i in 5:
-			img2.fill_rect(Rect2i(i * 13 + 2, (i % 2) * 14 + 4, 9, 9), Color("#1d1442"))
-		img2.generate_mipmaps()
-		m2.albedo_texture = ImageTexture.create_from_image(img2)
-		U.add(rb, U.sph(0.27, 20, 14), m2)
+		U.model(rb, "football", Vector3(0, -0.27, 0), 0.54)
 	else:
 		var bs2 := BoxShape3D.new()
 		bs2.size = Vector3(0.6, 0.22, 0.45)
@@ -901,6 +917,7 @@ func _interactions() -> void:
 				return
 			door_talk_cd = 5.0
 			say("{n}", "Ainda não... tem alguma coisa estranha acontecendo aqui no quarto." if G.level < 3 else "Primeiro eu preciso enfrentar a Sombra!", 3.0)},
+		{"pos": casa.MOM_HOME, "label": "Conversar com a mamãe", "r": 2.6, "can": func(): return casa.can_talk(), "act": func(): casa.talk()},
 	]
 
 
@@ -1457,9 +1474,16 @@ func exit_room() -> void:
 	Sfx.play("door")
 	room.door_open = 1.0
 	marker_pts = []
-	after(1.6, func():
+	after(1.4, func():
+		ui.flash(Color.BLACK, 1.0)
+		casa.enter())
+
+
+## Fim da fase (depois da conversa com a mamãe).
+func finish_phase() -> void:
+	after(1.5, func():
 		var ac := arm_count()
-		ui.end_text.text = "%s enfrentou o primeiro medo: o medo do escuro." % G.hero.name
+		ui.end_text.text = "%s enfrentou o medo do escuro. E a mamãe mostrou que coragem é sentir medo e ir mesmo assim." % G.hero.name
 		ui.end_stats.text = "%d moedas · Nível %d · %d %s" % [G.coins, G.hero_lv, ac, "braços mecânicos" if ac > 1 else "braço mecânico"]
 		ui.show_modal("end")
 		G.phase = "end"
@@ -1734,8 +1758,11 @@ func _process(dt: float) -> void:
 	player.move_in = mv
 	if not G.paused():
 		player.step(dt)
+	else:
+		player._animate(dt)
 	_update_camera(dt)
 	room.animate(dt, player.global_position)
+	casa.update(dt)
 	_update_world(dt)
 	# dica de interação
 	var it = null
