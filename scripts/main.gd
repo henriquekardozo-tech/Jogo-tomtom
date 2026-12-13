@@ -65,9 +65,20 @@ var slam_m: StandardMaterial3D
 var inter: Array = []
 var casa: Node3D
 var lab: Node3D = null        # laboratório da Mestra (fase bônus), criado quando a gente chega lá
+var torre: Node3D = null      # chefe 2: a Torre do Vento (medo de altura)
 var cam_box := Rect2(-G.RX + 0.35, -G.RZ + 0.35, G.RX * 2 - 0.7, G.RZ * 2 - 0.7)
 var cam_center := Vector3(0, 0, 1.667)
 var cam_focus: Node3D = null
+var cam_auto_p := 0.0        # inclinação que a câmera ajusta sozinha (teto baixo, canto apertado)
+var cam_auto_target := 0.0
+var cam_turn := 0.0          # quanto ela ainda quer girar sozinha para achar um lado livre
+var cam_probe_t := 0.0
+var cam_yaw_mine := 0.0     # o último giro que a própria câmera deixou (para saber se alguém mudou de fora)
+var cam_area: Node = null    # parte do mundo que está sendo desenhada (para apagar o que tapa o herói)
+var fade_list: Array = []    # desenhos que podem ficar transparentes na frente da câmera
+var faded := {}              # desenho -> quanto está apagado agora
+var fade_t := 0.0
+var fade_hides := false      # no site: esconde em vez de deixar transparente
 var once := {}
 var timers: Array = []
 var dq: Array = []
@@ -158,8 +169,8 @@ func _input_map() -> void:
 	_key("tras", [KEY_S, KEY_DOWN], [], [[JOY_AXIS_LEFT_Y, 1.0]])
 	_key("esquerda", [KEY_A, KEY_LEFT], [], [[JOY_AXIS_LEFT_X, -1.0]])
 	_key("direita", [KEY_D, KEY_RIGHT], [], [[JOY_AXIS_LEFT_X, 1.0]])
-	_key("cam_esq", [], [], [[JOY_AXIS_RIGHT_X, -1.0]])
-	_key("cam_dir", [], [], [[JOY_AXIS_RIGHT_X, 1.0]])
+	_key("cam_esq", [KEY_Z], [], [[JOY_AXIS_RIGHT_X, -1.0]])
+	_key("cam_dir", [KEY_X], [], [[JOY_AXIS_RIGHT_X, 1.0]])
 	_key("cam_cima", [], [], [[JOY_AXIS_RIGHT_Y, -1.0]])
 	_key("cam_baixo", [], [], [[JOY_AXIS_RIGHT_Y, 1.0]])
 	_key("pular", [KEY_SPACE], [JOY_BUTTON_A])
@@ -356,7 +367,7 @@ func apply_quality() -> void:
 	# sombras das lâmpadas: no Alto todas; no Médio só a luz do teto do quarto; no Leve nenhuma
 	for id in room.lamps:
 		(room.lamps[id].light as OmniLight3D).shadow_enabled = q == "alto" or (q == "medio" and id == "L3")
-	for area in [casa, lab]:
+	for area in [casa, lab, torre]:
 		if area == null:
 			continue
 		for l in area.find_children("*", "Light3D", true, false):
@@ -465,6 +476,12 @@ func set_mood(m: String) -> void:
 			moon = 0.0
 			night = 0.0
 			expo = 1.3
+		"torre":           # terraço à noite: luar frio e as luzes da cidade lá embaixo
+			amb = Color("#5d6996")
+			amb_k = 1.2
+			moon = 0.0
+			night = 0.0
+			expo = 1.45
 		"lab":
 			amb = Color("#8c95a6")
 			amb_k = 1.3
@@ -550,6 +567,11 @@ func _update_camera(dt: float) -> void:
 		cam_pivot.look_at(tgt)
 		cam_pivot.rotation.z = 0.0
 		return
+	# alguém mudou a câmera de fora (cena, foto, mudança de lugar): esquece o giro automático pendente
+	if absf(cam_yaw - cam_yaw_mine) > 0.001:
+		cam_turn = 0.0
+		cam_auto_p = 0.0
+		cam_auto_target = 0.0
 	var aspect := get_viewport().get_visible_rect().size.aspect()
 	var dist := 8.6 if aspect < 1.0 else 7.0
 	var tgt2 := Vector3(pp.x, pp.y + 1.75, pp.z)
@@ -561,17 +583,40 @@ func _update_camera(dt: float) -> void:
 		cam_yaw -= rs.x * dt * 2.6
 		cam_pitch = clampf(cam_pitch + rs.y * dt * 1.6, -0.1, 1.2)
 		last_drag = G.time
-	# perto da parede, gira a câmera devagar para o meio do quarto (se ninguém estiver mexendo nela)
-	var want := tgt2 + Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch)) * dist
-	var cx := clampf(want.x, cam_box.position.x, cam_box.end.x)
-	var cz := clampf(want.z, cam_box.position.y, cam_box.end.y)
-	var squeezed := Vector2(cx - tgt2.x, cz - tgt2.z).length() / maxf(0.01, Vector2(want.x - tgt2.x, want.z - tgt2.z).length())
-	if squeezed < 0.7 and G.time - last_drag > 2.5 and not G.paused():
-		var cy := atan2((cam_center.x - pp.x) * 0.6, (cam_center.z - pp.z) * 0.6)
-		cam_yaw = G.lerp_ang(cam_yaw, cy, dt * 0.9)
+	var manual := G.time - last_drag < 1.6
+	var busy := G.paused() or cam_focus != null
+	# 1) anda atrás do herói: quando ele anda (e ninguém está mexendo na câmera) ela vai para as costas dele
+	if not manual and not busy and player.spd > 0.3 and player.climb == null and player.hang == null and player.zip == null:
+		# só quando ele anda mais ou menos para a frente: andando de lado (ou vindo para a câmera)
+		# ela fica parada, senão segurar "direita" fazia o herói andar em círculo
+		# (mas se a câmera já está apertada contra uma parede, ela gira para sair do aperto)
+		var behind: float = player.yaw + PI
+		var diff := wrapf(behind - cam_yaw, -PI, PI)
+		var k := cos(diff)
+		var squeezed := cam_len < 3.6
+		if squeezed and absf(diff) < 2.3:
+			k = maxf(k, 0.7)
+		if k > 0.25:
+			cam_yaw += diff * minf(1.0, dt * 0.8 * player.spd * k)
+		elif squeezed and cam_len < 2.9:
+			# vindo na direção da câmera encostada na parede: ela dá a volta pelo lado
+			cam_yaw += signf(diff) * dt * 1.3
+	# 2) parede ou teto atrás: procura um lado livre (gira e/ou inclina um pouco) em vez de grudar no herói
+	cam_probe_t -= dt
+	if cam_probe_t <= 0.0:
+		cam_probe_t = 0.12
+		_probe_camera(tgt2, dist, manual)
+	if not manual and not busy:
+		var step := cam_turn * minf(1.0, dt * 2.2)
+		cam_yaw += step
+		cam_turn -= step
+	cam_auto_p = lerpf(cam_auto_p, cam_auto_target, minf(1.0, dt * 2.5))
+	# 3) bem perto do herói (canto apertado): olha um pouco mais de cima, para ver o caminho
+	var close_k: float = clampf((2.8 - cam_len) / 2.0, 0.0, 1.0)
+	var pitch := clampf(cam_pitch + cam_auto_p + close_k * 0.3, -0.08, 1.25)
 	cam_dist = lerpf(cam_dist, dist, minf(1.0, dt * 4.0))
 	cam_pivot.global_position = cam_pivot.global_position.lerp(tgt2, minf(1.0, dt * 10.0))
-	cam_pivot.rotation = Vector3(-cam_pitch, cam_yaw, 0)
+	cam_pivot.rotation = Vector3(-pitch, cam_yaw, 0)
 	if shake > 0.0:
 		shake -= dt
 		cam_pivot.global_position += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.4
@@ -584,8 +629,116 @@ func _update_camera(dt: float) -> void:
 		cam_len = minf(lerpf(cam_len, hit, minf(1.0, dt * 18.0)), hit + 0.2)
 	else:
 		cam_len = lerpf(cam_len, hit, minf(1.0, dt * 2.5))
+	_update_fade(dt)
 	camera.position = Vector3(0, 0, cam_len)
 	player.cam_yaw = cam_yaw
+	cam_yaw_mine = cam_yaw
+
+
+func _cam_free(yaw: float, pitch: float, from: Vector3, dist: float) -> float:
+	var dir := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
+	var q := PhysicsRayQueryParameters3D.create(from, from + dir * dist, 1)
+	q.exclude = [player.get_rid()]
+	var r := get_world_3d().direct_space_state.intersect_ray(q)
+	return dist if r.is_empty() else maxf(0.0, from.distance_to(r.position) - 0.3)
+
+
+func _probe_camera(from: Vector3, dist: float, manual: bool) -> void:
+	var p0 := clampf(cam_pitch + cam_auto_p, -0.08, 1.25)
+	var base := _cam_free(cam_yaw, p0, from, dist)
+	if base >= dist * 0.8:
+		# espaço de sobra: volta devagar para a inclinação escolhida
+		cam_auto_target = 0.0 if _cam_free(cam_yaw, cam_pitch, from, dist) >= dist * 0.8 else cam_auto_p
+		cam_turn = 0.0
+		return
+	var best_s := base
+	var best_y := 0.0
+	var best_p := cam_auto_p
+	var yaws := [0.0] if manual else [0.0, -0.45, 0.45, -0.9, 0.9, -1.4, 1.4]
+	for oy in yaws:
+		for op in [-0.45, -0.25, 0.0, 0.3]:
+			var pt := clampf(cam_pitch + op, -0.08, 1.25)
+			var f := _cam_free(cam_yaw + oy, pt, from, dist)
+			var sc: float = f - absf(oy) * 0.9 - (op * 0.9 if op > 0.0 else -op * 2.2)
+			if sc > best_s + 0.35:
+				best_s = sc
+				best_y = oy
+				best_p = op
+	cam_turn = best_y
+	cam_auto_target = best_p
+
+
+## O que fica entre a câmera e o herói (lustre, móvel, a mamãe) fica quase transparente.
+func _fade_candidates(root: Node, reset := true) -> void:
+	fade_hides = RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	if reset:
+		for g in faded.keys():
+			if is_instance_valid(g):
+				(g as GeometryInstance3D).transparency = 0.0
+				(g as GeometryInstance3D).visible = true
+		faded.clear()
+	fade_list.clear()
+	if root == null:
+		return
+	for g in root.find_children("*", "GeometryInstance3D", true, false):
+		var gi := g as GeometryInstance3D
+		var bb: AABB = gi.global_transform * gi.get_aabb()
+		var big := maxf(bb.size.x, maxf(bb.size.y, bb.size.z))
+		# paredes, chão e teto não entram (são enormes e a câmera nunca fica atrás deles)
+		if big < 0.35 or (bb.size.x > 6.0 and bb.size.z > 6.0) or (bb.size.y > 3.5 and maxf(bb.size.x, bb.size.z) > 5.0):
+			continue
+		fade_list.append(gi)
+
+
+var fade_refresh := 0.0
+func _update_fade(dt: float) -> void:
+	fade_refresh -= dt
+	if fade_refresh <= 0.0:
+		fade_refresh = 3.0      # coisas novas aparecem no caminho (aranhas, brilhos): atualiza a lista
+		_fade_candidates(cam_area, false)
+	fade_t -= dt
+	if fade_t <= 0.0:
+		fade_t = 0.1
+		var cam := camera.global_position
+		var pp := player.global_position
+		var head := pp + Vector3(0, 1.7, 0)
+		var chest := pp + Vector3(0, 1.0, 0)
+		var want := {}
+		if G.phase != "menu":
+			for gi in fade_list:
+				if not is_instance_valid(gi):
+					continue
+				if not gi.is_visible_in_tree() and not faded.has(gi):
+					continue
+				var bb: AABB = (gi as GeometryInstance3D).global_transform * (gi as GeometryInstance3D).get_aabb()
+				if bb.has_point(cam) or (bb.intersects_segment(cam, head) and bb.intersects_segment(cam, chest)):
+					want[gi] = true
+		for gi in want:
+			if not faded.has(gi):
+				faded[gi] = 0.0
+		for gi in faded.keys():
+			if not want.has(gi):
+				faded[gi] = -absf(faded[gi])      # negativo = voltando a aparecer
+	for gi in faded.keys():
+		if not is_instance_valid(gi):
+			faded.erase(gi)
+			continue
+		var v: float = faded[gi]
+		if v >= 0.0:
+			v = minf(0.75, v + dt * 4.0)
+		else:
+			v = minf(0.0, v + dt * 3.0)
+		var g3 := gi as GeometryInstance3D
+		if fade_hides:
+			# no site (renderizador de compatibilidade) não existe transparência por objeto: esconde
+			g3.visible = absf(v) < 0.35
+		else:
+			g3.transparency = absf(v)
+		if v == 0.0 and faded[gi] < 0.0:
+			faded.erase(gi)
+			g3.visible = true
+		else:
+			faded[gi] = v
 
 
 # ---------------------------------------------------------------- objetos do jogo
@@ -1606,6 +1759,7 @@ func blackout3() -> void:
 		boss.state = "emerge"
 		boss.t = 0.0
 		boss.visible = true
+		boss.shatter(1.0, 0.45)     # os blocos saem do escuro e se juntam
 		Sfx.play("giggle")
 		shake = 0.4)
 	say("Sombra", "Eu sou a Sombra Debaixo da Cama! Eu sou o seu medo do escuro!", 3.4)
@@ -1635,6 +1789,7 @@ func lamp_on(id: String) -> void:
 func boss_hit(dmg: int) -> void:
 	boss.hp = maxi(0, boss.hp - dmg)
 	boss.flash = 0.25
+	boss.shatter(0.7, 1.6)     # os blocos se espalham e voltam
 	Sfx.play("hit")
 	shake = 0.25
 	burst(boss.global_position, Color("#b88cff"), 16, 5.0)
@@ -1670,6 +1825,7 @@ func boss_defeated() -> void:
 	boss.state = "defeated"
 	boss.t = 0.0
 	boss.slam = null
+	boss.shatter(1.0, 0.7)
 	ui.boss_box.visible = false
 	for m in minions.duplicate():
 		kill_minion(m)
@@ -1749,6 +1905,10 @@ func set_area(a: String) -> void:
 	casa.visible = a == "casa"
 	if lab != null:
 		lab.visible = a == "lab"
+	if torre != null:
+		torre.visible = a == "torre"
+	cam_area = {"quarto": room, "casa": casa, "lab": lab, "torre": torre}.get(a, room)
+	_fade_candidates(cam_area)
 
 
 ## Fase bônus: o laboratório da Mestra (a mamãe), no porão.
@@ -1765,11 +1925,23 @@ func start_bonus() -> void:
 	set_area("lab")
 
 
-## Fim da fase (depois do treino com a Mestra).
+## Chefe 2: a Torre do Vento, no terraço do prédio (medo de altura).
+func start_torre() -> void:
+	if torre == null:
+		torre = load("res://scripts/torre.gd").new()
+		add_child(torre)
+		torre.build(self)
+		tune_shadows(torre)
+		apply_quality()
+	set_area("torre")
+	torre.enter()
+
+
+## Fim da fase (depois do treino com a Mestra e da Torre do Vento).
 func finish_phase() -> void:
 	after(1.5, func():
 		var ac := arm_count()
-		ui.end_text.text = "%s enfrentou o medo do escuro e treinou com a Mestra: a mamãe, engenheira e inventora dos braços mecânicos. Coragem é sentir medo e agir mesmo assim." % G.hero.name
+		ui.end_text.text = "%s enfrentou o medo do escuro, treinou com a Mestra (a mamãe, engenheira e inventora dos braços mecânicos) e subiu a Torre do Vento mesmo com medo de altura. Coragem é sentir medo e agir mesmo assim." % G.hero.name
 		ui.end_stats.text = "%d moedas · Nível %d · %d %s · %d poderes novos" % [G.coins, G.hero_lv, ac, "braços mecânicos" if ac > 1 else "braço mecânico", G.powers.size()]
 		ui.show_modal("end")
 		G.phase = "end"
@@ -1796,6 +1968,9 @@ func hurt_player(src: Vector3) -> void:
 	player.on_ground = false
 	if G.hearts <= 0 and G.phase == "bonus":
 		lab.on_down()
+		return
+	if G.hearts <= 0 and G.phase == "torre":
+		torre.on_down()
 		return
 	if G.hearts <= 0:
 		G.phase = "lose"
@@ -1870,6 +2045,8 @@ func targets() -> Array:
 		t.append({"kind": "trovao", "pos": trovao.pos, "r": 0.7, "y": trovao.y})
 	if lab != null:
 		t.append_array(lab.targets())
+	if torre != null and torre.visible:
+		t.append_array(torre.targets())
 	return t
 
 
@@ -1933,6 +2110,8 @@ func hit_target(t: Dictionary, dmg: int, thrown: bool) -> void:
 	match t.kind:
 		"lab":
 			lab.hit(t, dmg, thrown)
+		"torre":
+			torre.hit(t, dmg, thrown)
 		"tower":
 			smash_tower(t.tw)
 		"min":
@@ -2064,6 +2243,8 @@ func _process(dt: float) -> void:
 	casa.update(dt)
 	if lab != null:
 		lab.update(dt)
+	if torre != null:
+		torre.update(dt)
 	ui.update_power(player)
 	_update_world(dt)
 	# dica de interação

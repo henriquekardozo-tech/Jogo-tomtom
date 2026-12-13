@@ -87,6 +87,31 @@ func _ready() -> void:
 			main.boss.pos = Vector3(-1, 0, 0)
 			main.cam_yaw = 0.5
 			main.cam_pitch = 0.35],
+		["sombra_perto", func():
+			main.clear_talk()
+			for id in ["L1", "L2", "L3"]:
+				main.lamp_t[id] = 0.0
+				main.room.set_lamp(id, false)
+			main.set_mood("sombra")
+			main.boss.stun = 0.0
+			main.boss.slam = null
+			main.boss.pos = Vector3(-1.6, 0, -1.2)
+			main.player.reset_moves()
+			main.player.invuln = 3.0
+			main.player.global_position = Vector3(0.4, 0, 2.2)
+			main.player.yaw = atan2(-2.0, -3.4)
+			main.cam_yaw = main.player.yaw + PI + 0.7
+			main.cam_pitch = 0.1
+			main.snap_camera()],
+		["sombra_golpe", func():
+			main.boss.shatter(0.55, 0.0)     # fica espalhada para a foto
+			main.boss.flash = 0.0
+			main.boss.pos = Vector3(-1.2, 0, -0.6)
+			main.player.global_position = Vector3(0.2, 0, 1.6)
+			main.player.yaw = atan2(-1.4, -2.2)
+			main.cam_yaw = main.player.yaw + PI - 0.4
+			main.cam_pitch = 0.2
+			main.snap_camera()],
 		["oficina", func():
 			G.coins = 40
 			G.phase = "explore"
@@ -202,6 +227,39 @@ func _ready() -> void:
 			main.player.yaw = PI / 2
 			main.cam_yaw = -PI / 2 - 0.5
 			main.cam_pitch = 0.22
+			main.snap_camera()],
+		["torre", func():
+			# chefe 2: subindo a Torre do Vento, a Vertigem voando ao lado
+			main.start_torre()
+			main.clear_talk()
+			main.timers.clear()
+			var T = main.torre
+			T.start_fight()
+			T.gust_cd = 99.0
+			var p: Vector3 = T.plats[4].pos
+			main.player.reset_moves()
+			main.player.global_position = p + Vector3(0, 0.03, 0)
+			var a := atan2(p.x - T.TX, p.z)
+			var tang := Vector3(cos(a), 0, -sin(a))      # sentido da subida
+			main.player.yaw = atan2(tang.x, tang.z)
+			T.V.ang = a + 0.9
+			T.V.pos = Vector3(T.TX + sin(a + 0.9) * 7.6, p.y + 3.4, cos(a + 0.9) * 7.6)
+			main.cam_yaw = main.player.yaw + PI + 0.35
+			main.cam_pitch = 0.25
+			main.snap_camera()],
+		["torre_farol", func():
+			var T = main.torre
+			var b: Dictionary = T.beacons[1]
+			var p: Vector3 = T.plats[b.plat].pos
+			main.player.reset_moves()
+			main.player.global_position = p.lerp(Vector3(b.pos.x, p.y, b.pos.z), 0.3) + Vector3(0, 0.03, 0)
+			T._light_beacon(b)
+			main.clear_talk()
+			T.V.pos = T.V.stun_pos
+			var out: Vector3 = (Vector3(p.x, 0, p.z) - Vector3(T.TX, 0, 0)).normalized()
+			main.player.yaw = atan2(out.x, out.z) + 0.5
+			main.cam_yaw = atan2(out.x, out.z) + PI + 0.9
+			main.cam_pitch = 0.35
 			main.snap_camera()],
 	]
 

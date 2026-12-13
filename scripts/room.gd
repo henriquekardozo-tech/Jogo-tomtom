@@ -287,7 +287,8 @@ func _back_wall() -> void:
 	solid(-6.72, -6.48, -7, -4.8, 0, 1.2)
 	# olhinhos debaixo da cama
 	for dx in [-0.25, 0.25]:
-		var e := add(U.sph(0.07, 10, 8), U.glow(Color("#ffe35a"), 4.0), Vector3(-4.4 + dx, 0.16, -4.75))
+		var e := add(U.rbox(0.15, 0.09, 0.03), U.glow(Color("#ffd27a"), 4.0), Vector3(-4.4 + dx, 0.16, -4.75))   # olhos quadrados, iguais aos da Sombra
+		e.rotation.z = 0.2 if dx > 0 else -0.2
 		e.visible = false
 		e.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		under_eyes.append(e)

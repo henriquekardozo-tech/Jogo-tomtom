@@ -8,7 +8,7 @@ const WH := 6.0
 
 const LVXP := [0, 0, 40, 100, 180, 280, 400, 550, 720, 900, 1100]
 
-const VERSAO := "5 · 13/dez/2026"     # mude a cada atualização publicada
+const VERSAO := "6 · 13/dez/2026"     # mude a cada atualização publicada
 
 var hero := {
 	"name": "Tomtom",
@@ -70,7 +70,7 @@ var ui: CanvasLayer
 var boxes: Array = []
 
 const PAUSED := ["menu", "letter", "power", "lose", "end", "shop", "lvlcard"]
-const COMBAT := ["stealth", "fight", "bonus"]
+const COMBAT := ["stealth", "fight", "bonus", "torre"]
 
 
 func _ready() -> void:
@@ -98,7 +98,7 @@ func paused() -> bool:
 
 
 func can_move() -> bool:
-	return phase in ["explore", "explore2", "package", "training", "stealth", "fight", "win", "opening", "free", "intro", "casa", "bonus"]
+	return phase in ["explore", "explore2", "package", "training", "stealth", "fight", "win", "opening", "free", "intro", "casa", "bonus", "torre"]
 
 
 func can_act() -> bool:
