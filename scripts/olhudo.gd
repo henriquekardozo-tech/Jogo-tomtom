@@ -86,6 +86,7 @@ func setup(pts: Array, c: Color) -> void:
 	fan_m = U.unshaded(Color("#ffd23f"), 0.3)
 	fan_m.vertex_color_use_as_albedo = true
 	fan_m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	fan_m.disable_fog = true
 	fan_m.render_priority = 1
 	fan.material_override = fan_m
 	fan.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -102,17 +103,30 @@ func setup(pts: Array, c: Color) -> void:
 
 
 func _fan_mesh() -> ArrayMesh:
+	## mancha de luz suave: forte perto do olho, some devagar na ponta e nas bordas
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var n := 24
-	for i in n:
-		var a0 := -HALF + 2.0 * HALF * i / n
-		var a1 := -HALF + 2.0 * HALF * (i + 1) / n
-		st.set_color(Color(1, 1, 1, 1.0))
-		st.add_vertex(Vector3.ZERO)
-		st.set_color(Color(1, 1, 1, 0.15))
-		st.add_vertex(Vector3(sin(a1), 0, cos(a1)) * RANGE)
-		st.add_vertex(Vector3(sin(a0), 0, cos(a0)) * RANGE)
+	var na := 28
+	var nr := 6
+	var pts := []
+	for j in nr + 1:
+		var row := []
+		var r := float(j) / nr
+		for i in na + 1:
+			var t := float(i) / na
+			var a := -HALF + 2.0 * HALF * t
+			var edge := smoothstep(0.0, 0.16, minf(t, 1.0 - t))
+			var fade := (1.0 - 0.8 * r * r) * (0.35 + 0.65 * edge)
+			if j == nr:
+				fade *= 0.35
+			row.append([Vector3(sin(a), 0, cos(a)) * RANGE * maxf(r, 0.001), fade])
+		pts.append(row)
+	for j in nr:
+		for i in na:
+			var q := [pts[j][i], pts[j][i + 1], pts[j + 1][i + 1], pts[j + 1][i]]
+			for k in [0, 2, 1, 0, 3, 2]:
+				st.set_color(Color(1, 1, 1, q[k][1]))
+				st.add_vertex(q[k][0])
 	return st.commit()
 
 
@@ -221,7 +235,7 @@ func update(dt: float, stealth: bool) -> int:
 		qs.modulate.a = 0.6 + sus * 0.4
 	var c: Color = FANC.get(state, Color("#ffd23f"))
 	# luz do olho no chão: suave, como uma lanterna (mais forte quando ele te vê)
-	fan_m.albedo_color = Color(c.lerp(Color.WHITE, 0.35), 0.4 if state == "alert" else 0.2 + sin(G.time * 3.0) * 0.03)
+	fan_m.albedo_color = Color(c.lerp(Color.WHITE, 0.3), 0.3 if state == "alert" else 0.13 + sin(G.time * 3.0) * 0.02)
 	bulb_m.albedo_color = c
 	bulb_m.emission = c
 	fan.global_position = Vector3(pos.x, 0.045, pos.z)

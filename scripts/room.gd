@@ -179,15 +179,16 @@ func _lambri(c: Vector3, along: Vector3, lam: Material, trim: Material) -> void:
 # ---------------------------------------------------------------- luzes
 func _lights() -> void:
 	moon = DirectionalLight3D.new()
-	moon.light_color = Color("#a9bce8")
+	moon.light_color = Color("#8fa9ec")     # luar azulado (no chão de madeira o tom fraco virava amarelo)
 	moon.light_energy = 2.4
 	moon.shadow_enabled = true
 	moon.shadow_bias = 0.03
 	moon.shadow_normal_bias = 1.0
 	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	moon.directional_shadow_max_distance = 32.0
-	moon.shadow_blur = 1.5
-	moon.light_volumetric_fog_energy = 2.5
+	moon.shadow_blur = 2.5
+	moon.light_volumetric_fog_energy = 0.9
+	moon.light_specular = 0.15     # sem o reflexo estourado no chão de madeira
 	add_child(moon)
 	moon.look_at_from_position(Vector3(22, 10, 1.5), Vector3(0, 0, 0.9))
 
@@ -201,9 +202,10 @@ func _nightlight() -> void:
 	l.position = Vector3(-1.2, 0.55, -6.6)
 	l.light_color = Color("#ffbf73")
 	l.light_energy = 1.6
-	l.omni_range = 8.0
-	l.omni_attenuation = 1.6
-	l.shadow_enabled = true
+	l.omni_range = 5.0
+	l.omni_attenuation = 1.8
+	# sem sombra: rente ao chão ela esticava sombras enormes e deixava manchas amarelas duras no piso
+	l.shadow_enabled = false
 	add_child(l)
 	nightlight = l
 
@@ -218,6 +220,7 @@ func make_lamp(id: String, pos: Vector3, col: Color, energy: float, rng: float, 
 	l.shadow_enabled = true
 	l.shadow_bias = 0.05
 	l.light_volumetric_fog_energy = 0.6
+	l.light_specular = 0.3     # reflexo mais suave no chão envernizado
 	add_child(l)
 	lamps[id] = {"light": l, "bulb": bulb, "glow": glow, "energy": energy, "on": false}
 	set_lamp(id, false)
@@ -560,7 +563,7 @@ func _right_wall() -> void:
 	letter_light.position = Vector3(7.6, 1.8, 0.5)
 	add_child(letter_light)
 	# luminária articulada (modelo realista)
-	U.model(self, "desk_lamp_arm_01", Vector3(8.5, dh, -0.25), 1.05, -PI / 2)
+	U.no_shadows(U.model(self, "desk_lamp_arm_01", Vector3(8.5, dh, -0.25), 1.05, -PI / 2))
 	var bulb1 := U.glow(Color("#fff0b0"), 3.0)
 	add(U.sph(0.05, 12, 10), bulb1, Vector3(8.2, dh + 0.62, -0.2)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var g1 := U.glow_sprite(self, Color("#ffd27a"), 1.4, Vector3(8.2, dh + 0.55, -0.2))

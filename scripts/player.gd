@@ -111,6 +111,8 @@ func _power_fx() -> void:
 	beam.spot_range = 13.0
 	beam.spot_angle = 20.0
 	beam.spot_attenuation = 0.8
+	beam.spot_angle_attenuation = 0.75   # borda do círculo de luz mais suave
+	beam.light_specular = 0.3
 	beam.shadow_enabled = true
 	beam.light_volumetric_fog_energy = 0.7
 	beam.top_level = true
@@ -128,6 +130,7 @@ func _power_fx() -> void:
 	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	bm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	bm.disable_fog = true
 	bm.cull_mode = BaseMaterial3D.CULL_DISABLED
 	bm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	bm.albedo_texture = U.tex("glow")
@@ -144,7 +147,7 @@ func _power_fx() -> void:
 	shield_mesh.mesh = sm
 	var sh := Shader.new()
 	sh.code = """shader_type spatial;
-render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled;
 uniform float k = 1.0;
 void fragment() {
 	float f = pow(1.0 - abs(dot(NORMAL, VIEW)), 2.2);
@@ -212,7 +215,7 @@ func _update_powers(dt: float) -> void:
 		var src: Vector3 = arm1.claw_world() + fwd * 0.15
 		beam.global_position = src
 		beam.look_at(src + fwd, Vector3.UP)
-		beam.light_energy = 9.0 * lk * (0.96 + sin(G.time * 31.0) * 0.04)
+		beam.light_energy = 5.5 * lk * (0.96 + sin(G.time * 31.0) * 0.04)
 		beam_mesh.global_position = src + fwd * 4.0
 		beam_mesh.look_at(src + fwd * 9.0, Vector3.UP)
 		beam_mesh.rotate_object_local(Vector3.RIGHT, PI / 2)

@@ -504,6 +504,7 @@ func _robot() -> void:
 	bmat.emission_energy_multiplier = 0.6
 	bmat.rim_enabled = true
 	bmat.rim = 1.0
+	bmat.roughness = 0.45     # rim só na borda
 	bmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	bub.material_override = bmat
 	bub.position.y = 1.6
@@ -640,7 +641,9 @@ func _break_wall(dir: Vector3) -> void:
 	Sfx.play("smash")
 	main.shake = 0.35
 	for b in wall_boxes:
-		b.v = Vector3(randf_range(4.0, 9.0), randf_range(2.0, 7.0), randf_range(-3.0, 3.0))
+		# voam para os lados, deixando o caminho do meio livre
+		var side := signf((b.n as Node3D).position.z)
+		b.v = Vector3(randf_range(2.5, 6.0), randf_range(2.0, 6.0), side * randf_range(3.0, 6.0))
 		b.w = Vector3(randf_range(-4, 4), randf_range(-4, 4), randf_range(-4, 4))
 	main.add_xp(20)
 	main.clear_talk()
@@ -845,6 +848,7 @@ func update(dt: float) -> void:
 			var n: Node3D = b.n
 			b.v.y -= 20.0 * dt
 			n.position += b.v * dt
+			n.position.z = clampf(n.position.z, Z0 + 1.2, Z1 - 1.2)
 			n.rotation += b.w * dt
 			var floor_y := FY if n.position.x > X(6.5) else 0.6
 			if n.position.y < floor_y:

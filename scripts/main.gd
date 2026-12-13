@@ -349,15 +349,6 @@ func snap_camera() -> void:
 	cam_pivot.rotation = Vector3(-cam_pitch, cam_yaw, 0)
 
 
-func dark_room(k: float, purple := false) -> void:
-	ambient_k = k
-	var fp := RenderingServer.get_current_rendering_method() == "forward_plus"
-	env.ambient_light_energy = (0.8 if fp else 0.95) * k
-	env.ambient_light_color = Color("#4b3f7a") if purple else Color("#56608a")
-	room.moon.light_energy = 2.4 * clampf(k * 1.1, 0.5, 1.2)
-	room.nightlight.light_energy = 1.6 if k >= 0.9 else 0.0
-
-
 ## Clima de luz de cada momento. Luz natural: a lua fria pela janela, abajures quentes,
 ## e o escuro nunca a ponto de não enxergar o caminho.
 var mood := ""
@@ -374,18 +365,18 @@ func set_mood(m: String) -> void:
 		"quarto":          # noite tranquila: luz do teto fraquinha, luminária e abajur acesos
 			amb = Color("#8f8794")
 			amb_k = 1.4
-			moon = 1.6
+			moon = 1.2
 			expo = 1.4
 		"apagao":          # sem pilhas: só a lua e a luz de tomada
 			amb = Color("#55618c")
-			amb_k = 0.85
-			moon = 2.8
-			night = 1.6
+			amb_k = 1.05
+			moon = 2.0
+			night = 1.2
 			expo = 1.6
 		"sombra":          # a Sombra apagou tudo
 			amb = Color("#5a5384")
-			amb_k = 0.8
-			moon = 2.6
+			amb_k = 1.0
+			moon = 1.9
 			night = 0.0
 			expo = 1.6
 			fog = Color("#140c24")
@@ -686,7 +677,7 @@ func _make_grab(kind: String, x: float, z: float, col: Color) -> void:
 func spawn_coin(x: float, y: float, z: float, pop := false) -> void:
 	var g := Node3D.new()
 	add_child(g)
-	var m := U.add(g, coin_mesh, coin_mat)
+	var m := U.add(g, coin_mesh, coin_mat, Vector3.ZERO, false)   # sem sombra: virava mancha preta na parede
 	m.rotation.x = PI / 2
 	g.position = Vector3(x, y + 0.38, z)
 	var vel = null

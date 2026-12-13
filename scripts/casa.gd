@@ -199,7 +199,8 @@ func _corridor() -> void:
 
 
 func _lights() -> void:
-	for p in [Vector3(OX - 0.5, H - 1.4, 0.6), Vector3(OX + 4.0, H - 0.4, -2.0), Vector3((CORR_X0 + CORR_X1) / 2, H - 0.4, -10.0)]:
+	# luz a 0,9 do teto (bem perto do teto, a sombra desenhava uma mancha torta lá em cima)
+	for p in [Vector3(OX - 0.5, H - 1.4, 0.6), Vector3(OX + 4.0, H - 0.9, -2.0), Vector3((CORR_X0 + CORR_X1) / 2, H - 0.9, -10.0)]:
 		var l := OmniLight3D.new()
 		l.position = p
 		l.light_color = Color("#ffd6a0")
@@ -210,8 +211,13 @@ func _lights() -> void:
 		add_child(l)
 		house_lights.append(l)
 		var bm := U.glow(Color("#fff1d6"), 0.0)
-		var b := U.add(self, U.sph(0.12, 12, 10), bm, p + Vector3(0, 0.25, 0))
-		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var b: MeshInstance3D
+		if house_lights.size() == 1:
+			b = U.add(self, U.sph(0.12, 12, 10), bm, p + Vector3(0, 0.25, 0), false)
+		else:
+			# plafon redondo colado no teto
+			b = U.add(self, U.sph(0.34, 20, 10), bm, Vector3(p.x, H - 0.02, p.z), false)
+			b.scale = Vector3(1, 0.28, 1)
 		bulbs.append(bm)
 	# luzinha fria da lua entrando pela janela da sala
 	var moon := SpotLight3D.new()
@@ -247,7 +253,7 @@ func _mom() -> void:
 	lantern_light.light_energy = 2.2
 	lantern_light.omni_range = 7.5
 	lantern_light.omni_attenuation = 1.4
-	lantern_light.shadow_enabled = true
+	lantern_light.shadow_enabled = false      # sombra da lanterna fazia recortes serrilhados nas paredes
 	lantern.add_child(lantern_light)
 	var flame := U.add(lantern, U.sph(0.04, 8, 6), U.glow(Color("#ffcf7a"), 6.0), Vector3(0, -0.2, 0.05))
 	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -429,5 +435,5 @@ func update(dt: float) -> void:
 		lights_k = minf(1.0, lights_k + dt * 1.5)
 		for i in house_lights.size():
 			house_lights[i].light_energy = 2.4 * lights_k * (1.0 if randf() > 0.06 or lights_k >= 1.0 else 0.3)
-			bulbs[i].emission_energy_multiplier = 4.0 * lights_k
+			bulbs[i].emission_energy_multiplier = (4.0 if i == 0 else 1.6) * lights_k
 		gather = 1.0
