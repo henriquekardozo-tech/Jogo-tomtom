@@ -26,7 +26,9 @@ var room: Node3D
 var player: CharacterBody3D
 var ui: CanvasLayer
 var cam_pivot: Node3D
-var spring: SpringArm3D
+var cam_q: PhysicsShapeQueryParameters3D
+var cam_dist := 7.0     # distância desejada da câmera
+var cam_len := 7.0      # distância de verdade (encurta se tiver parede atrás)
 var camera: Camera3D
 var cam_yaw := 0.0
 var cam_pitch := 0.36
@@ -37,6 +39,7 @@ var shake := 0.0
 var coins: Array = []
 var coin_mesh: CylinderMesh
 var coin_mat: StandardMaterial3D
+var coin_mm: MultiMesh          # todas as moedas num desenho só
 var parts: Array = []
 var towers: Array = []
 var debris: Array = []
@@ -124,6 +127,8 @@ func _ready() -> void:
 	_interactions()
 	apply_quality()
 	set_mood("quarto")
+	set_area("quarto")
+	tune_shadows(self)
 	Sfx.music("")
 
 
@@ -329,14 +334,58 @@ func apply_quality() -> void:
 	vp.scaling_3d_scale = 1.0 if q == "alto" else (0.85 if q == "medio" else 0.7)
 	vp.positional_shadow_atlas_size = 4096 if q == "alto" else (2048 if q == "medio" else 1024)
 	RenderingServer.directional_shadow_atlas_set_size(4096 if q == "alto" else (2048 if q == "medio" else 1024), true)
+	# sombras das lâmpadas: no Alto todas; no Médio só a luz do teto do quarto; no Leve nenhuma
 	for id in room.lamps:
-		(room.lamps[id].light as OmniLight3D).shadow_enabled = q != "leve"
+		(room.lamps[id].light as OmniLight3D).shadow_enabled = q == "alto" or (q == "medio" and id == "L3")
+	for area in [casa, lab]:
+		if area == null:
+			continue
+		for l in area.find_children("*", "Light3D", true, false):
+			if not (l is DirectionalLight3D):
+				if not l.has_meta("sombra"):
+					l.set_meta("sombra", l.shadow_enabled)
+				l.shadow_enabled = bool(l.get_meta("sombra")) and q != "leve"
+	var sq := RenderingServer.SHADOW_QUALITY_SOFT_HIGH if q == "alto" else (RenderingServer.SHADOW_QUALITY_SOFT_LOW if q == "medio" else RenderingServer.SHADOW_QUALITY_HARD)
+	RenderingServer.positional_soft_shadow_filter_set_quality(sq)
+	RenderingServer.directional_soft_shadow_filter_set_quality(sq)
 	room.dust.emitting = q != "leve"
 	room.dust.visible = q != "leve"
 	ui.set_quality_label(q)
 
 
+## Ajuste automático: se o computador não der conta (menos de ~40 quadros por segundo),
+## baixa os gráficos um degrau (no máximo duas vezes) para o jogo ficar suave.
+var perf_t := 0.0
+var perf_n := 0
+var perf_auto := 0
+var perf_off := false      # a pessoa escolheu os gráficos na mão (ou é teste): não mexe
+var perf_wait := 4.0
+func _watch_fps(raw_dt: float) -> void:
+	if perf_off or perf_auto >= 2 or G.quality == "leve" or G.paused() or G.phase == "menu":
+		perf_t = 0.0
+		perf_n = 0
+		return
+	if perf_wait > 0.0:
+		perf_wait -= raw_dt       # os primeiros segundos sempre engasgam um pouco (carregando)
+		return
+	perf_t += raw_dt
+	perf_n += 1
+	if perf_t < 5.0:
+		return
+	var fps := perf_n / perf_t
+	perf_t = 0.0
+	perf_n = 0
+	if fps < 40.0:
+		G.quality = "medio" if G.quality == "alto" else "leve"
+		perf_auto += 1
+		perf_wait = 3.0
+		apply_quality()
+		G.save_quality()
+		toast("Gráficos ajustados para o jogo ficar mais suave", 2.4)
+
+
 func cycle_quality() -> void:
+	perf_off = true
 	G.quality = {"alto": "medio", "medio": "leve", "leve": "alto"}[G.quality]
 	G.save_quality()
 	apply_quality()
@@ -421,20 +470,18 @@ func _camera() -> void:
 	cam_pivot = Node3D.new()
 	cam_pivot.top_level = true
 	add_child(cam_pivot)
-	spring = SpringArm3D.new()
+	# a câmera só bate em paredes e móveis grandes (camada 1); móveis pequenos não fazem ela pular
 	var sh := SphereShape3D.new()
 	sh.radius = 0.3
-	spring.shape = sh
-	spring.spring_length = 6.4
-	spring.margin = 0.15
-	spring.collision_mask = 1
-	spring.add_excluded_object(player.get_rid())
-	cam_pivot.add_child(spring)
+	cam_q = PhysicsShapeQueryParameters3D.new()
+	cam_q.shape = sh
+	cam_q.collision_mask = 1
+	cam_q.exclude = [player.get_rid()]
 	camera = Camera3D.new()
 	camera.fov = 58
 	camera.near = 0.08
-	camera.far = 80
-	spring.add_child(camera)
+	camera.far = 60
+	cam_pivot.add_child(camera)
 	camera.current = true
 
 
@@ -454,7 +501,8 @@ func _update_camera(dt: float) -> void:
 			var rz := -sin(a)
 			tgt.x -= rx * 1.3
 			tgt.z -= rz * 1.3
-		spring.spring_length = 0.0
+		cam_len = 0.0
+		camera.position = Vector3.ZERO
 		cam_pivot.global_position = cp
 		cam_pivot.look_at(tgt)
 		cam_pivot.rotation.z = 0.0
@@ -478,12 +526,22 @@ func _update_camera(dt: float) -> void:
 	if squeezed < 0.7 and G.time - last_drag > 2.5 and not G.paused():
 		var cy := atan2((cam_center.x - pp.x) * 0.6, (cam_center.z - pp.z) * 0.6)
 		cam_yaw = G.lerp_ang(cam_yaw, cy, dt * 0.9)
-	spring.spring_length = lerpf(spring.spring_length, dist, minf(1.0, dt * 4.0))
+	cam_dist = lerpf(cam_dist, dist, minf(1.0, dt * 4.0))
 	cam_pivot.global_position = cam_pivot.global_position.lerp(tgt2, minf(1.0, dt * 10.0))
 	cam_pivot.rotation = Vector3(-cam_pitch, cam_yaw, 0)
 	if shake > 0.0:
 		shake -= dt
 		cam_pivot.global_position += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.4
+	# parede atrás: a câmera chega perto rápido (sem atravessar) e volta devagar (sem dar pulo)
+	cam_q.transform = Transform3D(Basis.IDENTITY, cam_pivot.global_position)
+	cam_q.motion = cam_pivot.global_transform.basis.z * cam_dist
+	var hit_r := get_world_3d().direct_space_state.cast_motion(cam_q)
+	var hit := cam_dist * (hit_r[0] if hit_r.size() > 0 else 1.0)
+	if hit < cam_len:
+		cam_len = minf(lerpf(cam_len, hit, minf(1.0, dt * 18.0)), hit + 0.2)
+	else:
+		cam_len = lerpf(cam_len, hit, minf(1.0, dt * 2.5))
+	camera.position = Vector3(0, 0, cam_len)
 	player.cam_yaw = cam_yaw
 
 
@@ -497,9 +555,19 @@ func _objects() -> void:
 	coin_mat.emission_enabled = true
 	coin_mat.emission = Color("#8a5a00")
 	coin_mat.emission_energy_multiplier = 0.4
+	coin_mm = MultiMesh.new()
+	coin_mm.transform_format = MultiMesh.TRANSFORM_3D
+	coin_mm.mesh = coin_mesh
+	coin_mm.instance_count = 512
+	coin_mm.visible_instance_count = 0
+	var cmi := MultiMeshInstance3D.new()
+	cmi.multimesh = coin_mm
+	cmi.material_override = coin_mat
+	cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # sem sombra: virava mancha preta na parede
+	add_child(cmi)
 	# moedas iniciais: chão e uma trilha pelos lugares altos ensinando o caminho
 	for p in [[0,0,3.6],[-1.5,0,-0.6],[2.2,0,-1.8],[-6.8,0,3.6],[5.2,0,-2],[1.6,0,5.2],[-4.5,0,1.5],[4.8,0,2.6],
-			[-5.6,1,-5.4],[-4.4,1,-5.4],[-3.3,1,-5.4],[-7.9,1.03,-6.2],[-2.2,2.03,-5.5],[-3.0,3.12,-6.5],[-0.9,4.32,-6.3],[0.7,4.32,-6.3],
+			[-5.6,1,-5.4],[-4.4,1,-5.4],[-3.3,1,-5.4],[-7.9,1.03,-6.2],[-2.2,2.03,-5.5],[-3.0,3.12,-6.5],[-0.9,3.42,-6.3],[0.7,3.42,-6.3],
 			[-6.6,2.64,-6.6],[-5.4,2.64,-6.6],[7.6,1.2,1.4],[8.5,2.0,2.0],[8.6,3.07,4.3],[8.6,4.37,1.6],[8.6,4.37,-0.2],[8.5,3.3,-5.5],[8.5,3.3,-4.3],
 			[-0.5,2.6,6.6],[0.4,2.6,6.6],[-1.4,2.6,6.6],[6.75,0.75,0.9],[3.7,1.3,-6.2],[8.5,0.75,-5.6],[-3.3,0.7,5.5]]:
 		spawn_coin(p[0], p[1], p[2])
@@ -565,7 +633,7 @@ func _objects() -> void:
 		var Bp: Vector3 = rings[ab[1]].pos
 		spawn_coin((A.x + Bp.x) / 2, 2.75, (A.z + Bp.z) / 2)
 	# pilhas (nível 2)
-	for p in [[-0.1, 4.32, -6.4], [-6.3, 2.64, -6.7], [8.55, 3.3, -4.9]]:
+	for p in [[-0.1, 3.42, -6.4], [-6.3, 2.64, -6.7], [8.55, 3.3, -4.9]]:
 		var g := Node3D.new()
 		g.position = Vector3(p[0], p[1] + 0.45, p[2])
 		add_child(g)
@@ -607,7 +675,7 @@ var _block_n := 0
 func _toy_block(col: Color, size: float) -> RigidBody3D:
 	var rb := RigidBody3D.new()
 	rb.collision_layer = 2
-	rb.collision_mask = 3
+	rb.collision_mask = 7
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
 	bs.size = Vector3.ONE * size
@@ -643,7 +711,7 @@ func _toy_block(col: Color, size: float) -> RigidBody3D:
 func _make_grab(kind: String, x: float, z: float, col: Color) -> void:
 	var rb := RigidBody3D.new()
 	rb.collision_layer = 2
-	rb.collision_mask = 3
+	rb.collision_mask = 7
 	var cs := CollisionShape3D.new()
 	var r := 0.25
 	if kind == "bloco":
@@ -677,8 +745,6 @@ func _make_grab(kind: String, x: float, z: float, col: Color) -> void:
 func spawn_coin(x: float, y: float, z: float, pop := false) -> void:
 	var g := Node3D.new()
 	add_child(g)
-	var m := U.add(g, coin_mesh, coin_mat, Vector3.ZERO, false)   # sem sombra: virava mancha preta na parede
-	m.rotation.x = PI / 2
 	g.position = Vector3(x, y + 0.38, z)
 	var vel = null
 	if pop:
@@ -1423,6 +1489,11 @@ func _pilhas_hud() -> void:
 	ui.set_pilhas(got)
 
 
+## O corpo inteiro do herói (dos pés à cabeça) encosta no item? Pulando perto já pega.
+func _touches(item: Vector3, pp: Vector3, r: float, pad: float) -> bool:
+	return Vector2(item.x - pp.x, item.z - pp.z).length() < r and item.y > pp.y - pad and item.y < pp.y + player.PH + pad
+
+
 func pilha_got(p: Dictionary) -> void:
 	p.got = true
 	p.g.visible = false
@@ -1596,15 +1667,54 @@ func exit_room() -> void:
 		casa.enter())
 
 
+## Sombras mais leves: objetos pequenos (brinquedos, peças dos braços, enfeites) vão para a camada 2.
+## As lâmpadas (que fazem sombra em 6 direções, muito caro) ignoram a camada 2;
+## a lua continua fazendo a sombra de tudo. Visualmente quase igual, bem mais rápido.
+func tune_shadows(root: Node) -> void:
+	for g in root.find_children("*", "GeometryInstance3D", true, false):
+		var gi := g as GeometryInstance3D
+		if gi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			continue
+		var small := false
+		if gi is MeshInstance3D and (gi as MeshInstance3D).mesh != null:
+			var sz: Vector3 = (gi.global_transform * (gi as MeshInstance3D).get_aabb()).size
+			small = maxf(sz.x, maxf(sz.y, sz.z)) < 0.9
+		if small or _in_arm(gi):
+			gi.layers = 2
+	for l in root.find_children("*", "OmniLight3D", true, false):
+		(l as OmniLight3D).shadow_caster_mask = 1
+
+
+func _in_arm(n: Node) -> bool:
+	var p := n.get_parent()
+	while p != null and p != player:
+		if p == player.arm1 or p == player.arm2 or p == player.armh or p == player.armg:
+			return true
+		p = p.get_parent()
+	return false
+
+
+## Só desenha o lugar onde o herói está (quarto, casa ou laboratório).
+## Os outros ficam escondidos: a placa de vídeo não gasta tempo com luzes e sombras que ninguém vê.
+func set_area(a: String) -> void:
+	room.visible = a == "quarto"
+	casa.visible = a == "casa"
+	if lab != null:
+		lab.visible = a == "lab"
+
+
 ## Fase bônus: o laboratório da Mestra (a mamãe), no porão.
 func start_bonus() -> void:
 	if lab == null:
 		lab = load("res://scripts/lab.gd").new()
 		add_child(lab)
 		lab.build(self)
+		tune_shadows(lab)
+		apply_quality()
 		var lb = lab
 		inter.append({"pos": Vector3(lb.X(lb.XA + 1.2), lb.FY, 3.2), "label": "Ler o Mural das Mestras", "r": 2.6, "can": func(): return lb.can_mural(), "act": func(): lb.read_mural()})
 	lab.enter()
+	set_area("lab")
 
 
 ## Fim da fase (depois do treino com a Mestra).
@@ -1881,6 +1991,7 @@ func hit_trovao() -> void:
 
 # ---------------------------------------------------------------- laço principal
 func _process(dt: float) -> void:
+	_watch_fps(dt)
 	dt = minf(dt, 0.05)
 	G.time += dt
 	# timers
@@ -1981,13 +2092,21 @@ func _update_world(dt: float) -> void:
 		var d := g.position.distance_to(pp + Vector3(0, 0.9, 0))
 		if magnet and d < 4.0 and c.age > 0.6 and not paused:
 			g.position = g.position.lerp(pp + Vector3(0, 0.9, 0), minf(1.0, dt * 6.0))
-		if d < 0.95 and c.age > 0.35 and not paused:
+		if _touches(g.position, pp, 0.85, 0.3) and c.age > 0.35 and not paused:
 			g.queue_free()
 			coins.remove_at(i)
 			G.coins += 1
 			Sfx.play("coin", randf_range(0.97, 1.05))
 			once_xp("firstcoin", 2)
 			hud()
+	var flat_c := Basis.from_euler(Vector3(PI / 2, 0, 0))
+	var vis := 0
+	for c in coins:
+		var cg: Node3D = c.g
+		if cg.visible and vis < coin_mm.instance_count:
+			coin_mm.set_instance_transform(vis, Transform3D(Basis.from_euler(Vector3(0, cg.rotation.y, 0)) * flat_c, cg.position))
+			vis += 1
+	coin_mm.visible_instance_count = vis
 	# corações
 	for i in range(hearts_up.size() - 1, -1, -1):
 		var h: Dictionary = hearts_up[i]
@@ -2033,7 +2152,7 @@ func _update_world(dt: float) -> void:
 			continue
 		p.g.position.y = p.base + sin(G.time * 2.5) * 0.1
 		p.g.rotation.y += dt * 1.5
-		if G.phase == "stealth" and p.g.position.distance_to(pp + Vector3(0, 0.8, 0)) < 1.1:
+		if G.phase == "stealth" and _touches(p.g.position, pp, 1.1, 0.45):
 			pilha_got(p)
 	if G.phase == "stealth":
 		var pts: Array = []

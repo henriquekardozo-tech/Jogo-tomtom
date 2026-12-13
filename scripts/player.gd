@@ -54,6 +54,13 @@ var beam: SpotLight3D
 var beam_mesh: MeshInstance3D
 var shield_mesh: MeshInstance3D
 var shield_mat: ShaderMaterial
+var fit_q: PhysicsShapeQueryParameters3D
+var in_q: PhysicsShapeQueryParameters3D
+var embed_t := 0.0
+var safe_pos := Vector3.ZERO      # último lugar firme no chão (para destravar)
+var safe_t := 0.0
+var stuck_t := 0.0
+var last_p := Vector3.ZERO
 
 # animação procedural
 var RG := {"walk": 0.0, "t": 0.0, "land": 0.0, "atk": 0.0, "atk_side": 1, "hurt": 0.0, "prev_yaw": PI, "roll": 0.0, "idle": 0.0}
@@ -68,10 +75,22 @@ func _ready() -> void:
 	cs.shape = cap
 	cs.position.y = PH / 2.0
 	add_child(cs)
+	fit_q = PhysicsShapeQueryParameters3D.new()
+	fit_q.shape = cap
+	fit_q.collision_mask = 5      # só paredes e móveis (camadas 1 e 3)
+	fit_q.margin = 0.01
+	# cápsula um pouco menor: só acusa quando o herói está mesmo "dentro" de um móvel
+	var inner := CapsuleShape3D.new()
+	inner.radius = PR - 0.08
+	inner.height = PH - 0.3
+	in_q = PhysicsShapeQueryParameters3D.new()
+	in_q.shape = inner
+	in_q.collision_mask = 5
+	in_q.margin = 0.0
 	floor_snap_length = 0.25
 	floor_max_angle = deg_to_rad(50)
 	safe_margin = 0.02
-	collision_mask = 3
+	collision_mask = 7      # paredes/móveis grandes (1), brinquedos (2), móveis pequenos (3)
 	_build_model()
 
 
@@ -409,6 +428,7 @@ func _update_walk(dt: float) -> void:
 		if on_ground:
 			coyote = 0.12
 		on_ground = false
+	_unstick(dt, moving)
 	climb_cd -= dt
 	if not on_ground and vy < 4.0 and climb_cd <= 0.0 and G.can_act() and moving:
 		_try_ledge(m.x, m.y)
@@ -450,6 +470,72 @@ func _update_shadow() -> void:
 	shadow_blob.scale = Vector3(s, 1, s)
 
 
+## O herói cabe neste lugar (pés em p) sem encostar em nada?
+func fits_at(p: Vector3) -> bool:
+	fit_q.transform = Transform3D(Basis.IDENTITY, p + Vector3(0, PH / 2.0, 0))
+	fit_q.exclude = [get_rid()]
+	return get_world_3d().direct_space_state.intersect_shape(fit_q, 1).is_empty()
+
+
+## Está "dentro" de algum móvel (preso)?
+func embedded() -> bool:
+	in_q.transform = Transform3D(Basis.IDENTITY, global_position + Vector3(0, PH / 2.0 + 0.02, 0))
+	in_q.exclude = [get_rid()]
+	return not get_world_3d().direct_space_state.intersect_shape(in_q, 1).is_empty()
+
+
+## Anti-trava: guarda o último lugar firme e, se o herói ficar preso dentro de um móvel
+## ou entalado no ar sem conseguir sair, solta ele no lugar livre mais perto.
+func _unstick(dt: float, moving: bool) -> void:
+	var p := global_position
+	safe_t -= dt
+	if on_ground and safe_t <= 0.0:
+		safe_t = 0.3
+		if fits_at(p + Vector3(0, 0.03, 0)):
+			safe_pos = p
+	# 1) dentro de um móvel
+	if embedded():
+		embed_t += dt
+	else:
+		embed_t = 0.0
+	# 2) entalado no ar: não está no chão, mas também não cai nem anda
+	var moved := p.distance_to(last_p)
+	last_p = p
+	if not on_ground and moved < 0.004 and climb == null and hang == null and zip == null:
+		stuck_t += dt
+	else:
+		stuck_t = 0.0
+	# caiu para fora do mundo: volta para o último lugar firme
+	if p.y < -6.0 and safe_pos != Vector3.ZERO:
+		global_position = safe_pos + Vector3(0, 0.03, 0)
+		velocity = Vector3.ZERO
+		vy = 0.0
+		return
+	if embed_t > 0.35 or stuck_t > 0.8:
+		embed_t = 0.0
+		stuck_t = 0.0
+		_free_me(p)
+
+
+func _free_me(p: Vector3) -> void:
+	# procura um lugar livre em volta (mais perto primeiro); se não achar, volta ao último lugar firme
+	for r in [0.5, 0.9, 1.4]:
+		for i in 8:
+			var a := i * TAU / 8.0
+			for up in [0.05, 0.6]:
+				var q := p + Vector3(cos(a) * r, up, sin(a) * r)
+				if fits_at(q):
+					global_position = q
+					velocity = Vector3.ZERO
+					vy = 0.0
+					return
+	if safe_pos != Vector3.ZERO and fits_at(safe_pos + Vector3(0, 0.03, 0)):
+		global_position = safe_pos + Vector3(0, 0.03, 0)
+		velocity = Vector3.ZERO
+		vy = 0.0
+		G.main.burst(global_position + Vector3(0, 1.0, 0), Color("#3ee6e0"), 10, 2.0)
+
+
 # ---------------------------------------------------------------- escalar
 func _try_ledge(mx: float, mz: float) -> void:
 	var ml := Vector2(mx, mz).length()
@@ -459,8 +545,10 @@ func _try_ledge(mx: float, mz: float) -> void:
 	for c in G.boxes:
 		if c.get("off", false) or c.has("bouncy") or c.get("noclimb", false):
 			continue
+		if c.top - c.bot > 4.5:
+			continue      # parede (não dá para subir em cima da parede e sair do quarto)
 		var rel: float = c.top - p.y
-		if rel < 0.4 or rel > 2.3:
+		if rel < 0.4 or rel > 2.4:
 			continue
 		var cx := clampf(p.x, c.x0, c.x1)
 		var cz := clampf(p.z, c.z0, c.z1)
@@ -473,19 +561,18 @@ func _try_ledge(mx: float, mz: float) -> void:
 			continue
 		var nx := dx / d
 		var nz := dz / d
-		var tx: float = clampf(cx + nx * 0.38, c.x0 + 0.18, c.x1 - 0.18) if c.x1 - c.x0 > 0.4 else (c.x0 + c.x1) / 2.0
-		var tz: float = clampf(cz + nz * 0.38, c.z0 + 0.18, c.z1 - 0.18) if c.z1 - c.z0 > 0.4 else (c.z0 + c.z1) / 2.0
-		var room := true
-		for q in G.boxes:
-			if q == c or q.get("off", false):
-				continue
-			if tx > q.x0 - 0.2 and tx < q.x1 + 0.2 and tz > q.z0 - 0.2 and tz < q.z1 + 0.2 and q.bot < c.top + 2.0 and q.top > c.top + 0.05:
-				room = false
+		# onde o herói vai ficar em cima: tem que caber de verdade (sem bater no teto ou em outro móvel)
+		var target := Vector3.INF
+		for inset in [0.42, 0.62, 0.85]:
+			var tx: float = clampf(cx + nx * inset, c.x0 + 0.18, c.x1 - 0.18) if c.x1 - c.x0 > 0.4 else (c.x0 + c.x1) / 2.0
+			var tz: float = clampf(cz + nz * inset, c.z0 + 0.18, c.z1 - 0.18) if c.z1 - c.z0 > 0.4 else (c.z0 + c.z1) / 2.0
+			if fits_at(Vector3(tx, c.top + 0.04, tz)):
+				target = Vector3(tx, c.top + 0.02, tz)
 				break
-		if not room or c.top + 1.8 > G.WH:
+		if target == Vector3.INF:
 			continue
-		var hang_p := Vector3(cx - nx * 0.48, c.top - 1.62 * HS, cz - nz * 0.48)
-		climb = {"t": 0.0, "from": p, "hang": hang_p, "to": Vector3(tx, c.top + 0.02, tz)}
+		var hang_p := Vector3(cx - nx * 0.48, maxf(c.top - 1.62 * HS, p.y), cz - nz * 0.48)
+		climb = {"t": 0.0, "from": p, "hang": hang_p, "to": target}
 		vy = 0.0
 		mom = Vector3.ZERO
 		yaw = atan2(nx, nz)
@@ -696,6 +783,10 @@ func reset_moves() -> void:
 	dash_t = 0.0
 	light_t = 0.0
 	shield_t = 0.0
+	safe_pos = Vector3.ZERO
+	embed_t = 0.0
+	stuck_t = 0.0
+	last_p = global_position
 
 
 # ---------------------------------------------------------------- animação do corpo (captura de movimento)

@@ -55,6 +55,12 @@ func _solid(x0: float, x1: float, z0: float, z1: float, bot: float, top: float) 
 	G.room.solid(x0, x1, z0, z1, bot, top)
 
 
+## Colisão pelo tamanho real do modelo (encolhe "inset" dos lados; "top" > 0 corta a altura).
+func _model_solid(n: Node3D, inset := 0.05, top := 0.0) -> void:
+	var bb := U.model_aabb(n)
+	_solid(bb.position.x + inset, bb.end.x - inset, bb.position.z + inset, bb.end.z - inset, maxf(0.0, bb.position.y), top if top > 0.0 else bb.end.y)
+
+
 func _box(pos: Vector3, size: Vector3, m: Material, shadow := true) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var b := BoxMesh.new()
@@ -146,15 +152,13 @@ func _shell() -> void:
 func _furniture() -> void:
 	var x0 := SALA.position.x
 	var z1 := SALA.end.y
-	U.model(self, "Sofa_01", Vector3(OX - 0.5, 0, z1 - 0.75), 0.0, PI)
-	_solid(OX - 1.6, OX + 0.6, z1 - 1.25, z1, 0, 1.05)
-	U.model(self, "CoffeeTable_01", Vector3(OX - 0.5, 0, 2.2), 0.0, 0.0)
-	_solid(OX - 1.5, OX + 0.5, 1.55, 2.85, 0, 0.7)
-	U.model(self, "ArmChair_01", Vector3(OX + 3.2, 0, 3.4), 0.0, -2.4)
-	_solid(OX + 2.6, OX + 3.8, 2.8, 4.0, 0, 0.9)
-	U.model(self, "vintage_cabinet_01", Vector3(x0 + 0.5, 0, 2.6), 0.0, PI / 2, Vector3(0.9, 3.4, 2.6))
-	_solid(x0, x0 + 0.95, 1.3, 3.9, 0, 3.3)
-	U.model(self, "side_table_01", Vector3(OX + 4.6, 0, -4.2), 0.0, 0.0)
+	# cada móvel ganha uma caixa de colisão do tamanho do desenho (nada de parede invisível)
+	_model_solid(U.model(self, "Sofa_01", Vector3(OX - 0.5, 0, z1 - 0.75), 0.0, PI), 0.08, 1.05)
+	_model_solid(U.model(self, "CoffeeTable_01", Vector3(OX - 0.5, 0, 2.2), 0.0, 0.0), 0.1)
+	_model_solid(U.model(self, "ArmChair_01", Vector3(OX + 3.2, 0, 3.4), 0.0, -2.4), 0.25, 0.95)
+	# armário antigo de pé contra a parede (o encaixe é nos eixos do próprio modelo: largura, altura, fundo)
+	_model_solid(U.model(self, "vintage_cabinet_01", Vector3(x0 + 0.5, 0, 2.6), 0.0, PI / 2, Vector3(2.6, 3.4, 0.9)), 0.04)
+	_model_solid(U.model(self, "side_table_01", Vector3(OX + 4.6, 0, -4.2), 0.0, 0.0), 0.08)
 	U.model(self, "planter_pot_clay", Vector3(OX + 4.6, 0.74, -4.2), 0.35)
 	U.model(self, "wall_clock", Vector3(OX + 2.0, 3.3, SALA.position.y + 0.02), 0.55, 0.0)
 	U.model(self, "hanging_picture_frame_01", Vector3(OX + 4.5, 2.1, SALA.end.y - 0.03), 1.2, PI)
@@ -182,8 +186,8 @@ func _corridor() -> void:
 	fuse_led = U.glow(Color("#ff3b30"), 2.0)
 	U.add(box, U.sph(0.03, 8, 6), fuse_led, Vector3(-0.3, -0.35, 0.15))
 	# caixas velhas e uma vassoura no corredor (fica mais assustador no escuro)
-	U.model(self, "cardboard_box_01", Vector3(CORR_X0 + 0.5, 0, -9.5), 0.7, 0.3)
-	U.model(self, "cardboard_box_01", Vector3(CORR_X0 + 0.45, 0.7, -9.4), 0.55, -0.2)
+	_model_solid(U.model(self, "cardboard_box_01", Vector3(CORR_X0 + 0.5, 0, -9.5), 0.7, 0.3), 0.08)
+	_model_solid(U.model(self, "cardboard_box_01", Vector3(CORR_X0 + 0.45, 0.7, -9.4), 0.55, -0.2), 0.08)
 	U.model(self, "wicker_basket_01", Vector3(CORR_X1 - 0.5, 0, -12.0), 0.35, 1.0)
 	# sombrinhas que se escondem quando a mamãe passa com a lanterna
 	for p in [Vector3(CORR_X1 - 0.6, 0.9, -8.0), Vector3(CORR_X0 + 0.7, 1.7, -11.0), Vector3(CORR_X1 - 0.7, 1.2, -13.4)]:
@@ -263,6 +267,7 @@ func _mom() -> void:
 ## Chamado quando o herói sai do quarto.
 func enter() -> void:
 	G.phase = "casa"
+	main.set_area("casa")
 	main.player.global_position = ENTRY
 	main.player.velocity = Vector3.ZERO
 	main.player.yaw = -PI / 2

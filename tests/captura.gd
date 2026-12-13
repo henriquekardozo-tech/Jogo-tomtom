@@ -16,6 +16,7 @@ func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
+	main.perf_off = true      # teste: não muda os gráficos sozinho
 	shots = [
 		["menu", func(): pass],
 		["nivel1", func():
