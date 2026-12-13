@@ -194,6 +194,7 @@ func _lights() -> void:
 	moon.shadow_blur = 2.5
 	moon.light_volumetric_fog_energy = 0.9
 	moon.light_specular = 0.15     # sem o reflexo estourado no chão de madeira
+	moon.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY      # não desenha "sol" no céu dos reflexos
 	add_child(moon)
 	moon.look_at_from_position(Vector3(22, 10, 1.5), Vector3(0, 0, 0.9))
 

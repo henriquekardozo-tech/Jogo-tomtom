@@ -90,7 +90,7 @@ func _ready() -> void:
 	floor_snap_length = 0.25
 	floor_max_angle = deg_to_rad(50)
 	safe_margin = 0.02
-	collision_mask = 7      # paredes/móveis grandes (1), brinquedos (2), móveis pequenos (3)
+	collision_mask = 7      # paredes/móveis grandes (1), torres de blocos em pé (2), móveis pequenos (3); brinquedo solto (4) não trava
 	_build_model()
 
 
@@ -365,12 +365,24 @@ func _update_walk(dt: float) -> void:
 		var target := atan2(m.x, m.y)
 		yaw = G.lerp_ang(yaw, target, dt * 12.0)
 	body.rotation.y = yaw
+	# beirada tem prioridade sobre o gancho automático (antes o gancho "roubava" o pulo perto do armário)
+	if not on_ground and vy < 4.0 and climb_cd <= 0.0 and G.can_act() and moving:
+		_try_ledge(m.x, m.y)
+		if climb != null:
+			return
 	if _try_catch_ring():
 		return
 	# pulo com tolerância (coyote + buffer) e pulo duplo
 	coyote -= dt
 	buffer -= dt
 	var floor_bouncy := _floor_bouncy()
+	if buffer > 0.0 and G.can_act() and on_ground and floor_bouncy <= 0.0:
+		# pulo de frente para um móvel alto (armário, estante): sobe direto pela beirada
+		var fl := ledge_info(m.x, m.y, 1.3, 3.7, PR + 0.45) if moving else climb_front_info()
+		if not fl.is_empty():
+			buffer = 0.0
+			_start_climb(fl)
+			return
 	if buffer > 0.0 and G.can_act():
 		if on_ground or coyote > 0.0:
 			if floor_bouncy > 0.0:
@@ -542,10 +554,11 @@ func _free_me(p: Vector3) -> void:
 
 
 # ---------------------------------------------------------------- escalar
-func _try_ledge(mx: float, mz: float) -> void:
+func ledge_info(mx: float, mz: float, rmin: float, rmax: float, reach := PR + 0.3) -> Dictionary:
+	# procura a beirada de um móvel na direção (mx, mz) onde o herói cabe de verdade em cima
 	var ml := Vector2(mx, mz).length()
 	if ml < 0.2:
-		return
+		return {}
 	var p := global_position
 	for c in G.boxes:
 		if c.get("off", false) or c.has("bouncy") or c.get("noclimb", false):
@@ -553,44 +566,69 @@ func _try_ledge(mx: float, mz: float) -> void:
 		if c.top - c.bot > 4.5:
 			continue      # parede (não dá para subir em cima da parede e sair do quarto)
 		var rel: float = c.top - p.y
-		if rel < 0.4 or rel > 2.4:
+		if rel < rmin or rel > rmax:
 			continue
 		var cx := clampf(p.x, c.x0, c.x1)
 		var cz := clampf(p.z, c.z0, c.z1)
 		var dx := cx - p.x
 		var dz := cz - p.z
 		var d := Vector2(dx, dz).length()
-		if d < 0.05 or d > PR + 0.3:
+		if d < 0.05 or d > reach:
 			continue
 		if (dx * mx + dz * mz) / (d * ml) < 0.55:
 			continue
 		var nx := dx / d
 		var nz := dz / d
 		# onde o herói vai ficar em cima: tem que caber de verdade (sem bater no teto ou em outro móvel)
-		var target := Vector3.INF
 		for inset in [0.42, 0.62, 0.85]:
 			var tx: float = clampf(cx + nx * inset, c.x0 + 0.18, c.x1 - 0.18) if c.x1 - c.x0 > 0.4 else (c.x0 + c.x1) / 2.0
 			var tz: float = clampf(cz + nz * inset, c.z0 + 0.18, c.z1 - 0.18) if c.z1 - c.z0 > 0.4 else (c.z0 + c.z1) / 2.0
 			if fits_at(Vector3(tx, c.top + 0.04, tz)):
-				target = Vector3(tx, c.top + 0.02, tz)
-				break
-		if target == Vector3.INF:
-			continue
-		var hang_p := Vector3(cx - nx * 0.48, maxf(c.top - 1.62 * HS, p.y), cz - nz * 0.48)
-		climb = {"t": 0.0, "from": p, "hang": hang_p, "to": target}
-		vy = 0.0
-		mom = Vector3.ZERO
-		yaw = atan2(nx, nz)
-		body.rotation.y = yaw
-		Sfx.play("climb")
-		G.main.once_toast("climb", "Escalando!")
-		return
+				return {"box": c, "to": Vector3(tx, c.top + 0.02, tz), "nx": nx, "nz": nz, "cx": cx, "cz": cz}
+	return {}
+
+
+func _start_climb(L: Dictionary) -> void:
+	var c: Dictionary = L.box
+	var p := global_position
+	var hang_p := Vector3(L.cx - L.nx * 0.48, maxf(c.top - 1.62 * HS, p.y), L.cz - L.nz * 0.48)
+	# do chão até um móvel alto o herói pula e se agarra: a subida demora um pouquinho mais
+	var dur := 0.6 + clampf((c.top - p.y - 1.6) * 0.12, 0.0, 0.25)
+	climb = {"t": 0.0, "dur": dur, "from": p, "hang": hang_p, "to": L.to}
+	vy = 0.0
+	mom = Vector3.ZERO
+	knock = Vector3.ZERO
+	yaw = atan2(L.nx, L.nz)
+	body.rotation.y = yaw
+	Sfx.play("climb")
+	G.main.once_toast("climb", "Escalando!")
+
+
+func _try_ledge(mx: float, mz: float) -> void:
+	var L := ledge_info(mx, mz, 0.4, 2.4)
+	if not L.is_empty():
+		_start_climb(L)
+
+
+func climb_front_info() -> Dictionary:
+	# no chão, de frente para um móvel alto: dá para escalar direto (botão Usar ou pulo)
+	if not on_ground or climb != null or hang != null or zip != null:
+		return {}
+	return ledge_info(sin(yaw), cos(yaw), 1.3, 3.7, PR + 0.45)
+
+
+func climb_front() -> bool:
+	var L := climb_front_info()
+	if L.is_empty():
+		return false
+	_start_climb(L)
+	return true
 
 
 func _update_climb(dt: float) -> void:
 	var c: Dictionary = climb
 	c.t += dt
-	var p := minf(1.0, c.t / 0.6)
+	var p := minf(1.0, c.t / float(c.get("dur", 0.6)))
 	var from: Vector3 = c.from
 	var hp: Vector3 = c.hang
 	var to: Vector3 = c.to
@@ -599,9 +637,13 @@ func _update_climb(dt: float) -> void:
 	elif p < 0.4:
 		global_position = hp
 	else:
+		# primeiro puxa o corpo para cima da beirada, depois anda para cima do móvel
 		var q := (p - 0.4) / 0.6
-		var e := q * q * (3.0 - 2.0 * q)
-		global_position = Vector3(lerpf(hp.x, to.x, e), lerpf(hp.y, to.y, minf(1.0, e * 1.4)) + sin(q * PI) * 0.15, lerpf(hp.z, to.z, e))
+		var ey := minf(1.0, q / 0.6)
+		ey = ey * ey * (3.0 - 2.0 * ey)
+		var ex := clampf((q - 0.45) / 0.55, 0.0, 1.0)
+		ex = ex * ex * (3.0 - 2.0 * ex)
+		global_position = Vector3(lerpf(hp.x, to.x, ex), lerpf(hp.y, to.y, ey) + sin(q * PI) * 0.12, lerpf(hp.z, to.z, ex))
 	body.rotation.y = yaw
 	body.scale = Vector3.ONE
 	if p >= 1.0:
@@ -808,7 +850,7 @@ func _animate(dt: float) -> void:
 	elif RG.hurt > 0.55:
 		h.play("Hit_Chest", 0.08)
 	elif climb != null:
-		var p := minf(1.0, climb.t / 0.6)
+		var p := minf(1.0, climb.t / float(climb.get("dur", 0.6)))
 		if p < 0.4:
 			h.play("Jump", 0.1)
 			up = 1.0

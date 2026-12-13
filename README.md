@@ -50,7 +50,7 @@ Se o herói ficar preso dentro de algum móvel, ele é solto sozinho no lugar li
 - **Nível 2, Olhos no Escuro:** furtividade. Os Olhudos vigiam com um cone de luz no chão, as Aranhas de Meia atacam, e é preciso pegar 3 pilhas nos lugares altos.
 - **Nível 3, A Sombra Debaixo da Cama:** o chefe. Acenda as luzes para deixar a Sombra tonta, fuja do pisão e enfrente o Trovãozinho.
 - **Oficina do Braço:** pulo duplo, segundo braço, gancho, pegador (pegar e lançar brinquedos), coração extra e ímã de moedas.
-- Moedas, XP e nível do herói; pendurar e balançar numa trilha de 10 ganchos; escalar beiradas; quicar na cama e no pufe.
+- Moedas, XP e nível do herói; pendurar e balançar numa trilha de 10 ganchos; escalar móveis (encoste e pule, ou aperte Usar quando aparecer "Escalar"); quicar na cama e no pufe.
 - **A Mestra:** depois do quarto, a gente descobre que a Mestra M. é a mamãe, engenheira e inventora dos braços.
   A luz da casa caiu e as sombras foram para o corredor do porão, o lugar que era o maior medo dela quando criança.
   Ela vai sozinha, encara as sombras com calma e religa a luz. Coragem é sentir medo e agir mesmo assim.
@@ -90,7 +90,9 @@ Nada foi copiado de outros jogos. Os gráficos realistas usam materiais livres (
 
 O arquivo `tests/teste_automatico.tscn` joga a fase inteira sozinho (com a fase bônus) e diz se algo quebrou.
 O `tests/teste_lab.tscn` testa só a fase bônus, bem mais rápido.
-O `tests/teste_escalar.tscn` joga com controle simulado: corre até cada móvel, pula e escala, e confere se as 3 pilhas do nível 2 dá para pegar.
+O `tests/teste_escalar.tscn` joga com controle simulado: corre até cada móvel, pula e escala, e confere se as 3 pilhas do nível 2 dá para pegar
+(`MODO=pulo2`, `MODO=pulo` só com um pulo, ou `MODO=usar` parando na frente e apertando Usar).
 O `tests/teste_preso.tscn` solta o herói em milhares de pontos do quarto, da casa e do laboratório e avisa se ele ficar preso em algum lugar.
-(Esses dois rodam com `godot --headless --fixed-fps 60 res://tests/teste_escalar.tscn`.)
+O `tests/teste_bolsao.tscn` procura cantinhos do chão (atrás de móveis, entre móvel e parede) de onde não dá para sair.
+(Rodam com `godot --headless --fixed-fps 60 res://tests/teste_escalar.tscn`; com `--fixed-fps 20` o teste fica parecido com um computador lento rodando o site.)
 O GitHub roda esse teste a cada mudança. Para rodar no seu computador, abra essa cena no Godot e aperte **F6**.

@@ -88,6 +88,8 @@ var arm_alt := 0
 var lamp_t := {"L1": 0.0, "L2": 0.0, "L3": 0.0}
 var lamp_cd := {"L1": 0.0, "L2": 0.0, "L3": 0.0}
 var ambient_k := 1.0
+var fill: DirectionalLight3D      # luz de preenchimento que acompanha a câmera
+var refl_sky: ProceduralSkyMaterial   # o que o metal e o verniz refletem
 var test_move := Vector2.ZERO   # usado só pelo teste automático
 
 
@@ -279,6 +281,18 @@ func _environment() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#56608a")
 	env.ambient_light_energy = 0.55
+	# "céu" só para os reflexos: sem ele, metal (braços, bancada, maçanetas) refletia o fundo escuro e ficava preto
+	refl_sky = ProceduralSkyMaterial.new()
+	refl_sky.sky_top_color = Color("#6d7590")
+	refl_sky.sky_horizon_color = Color("#a49c98")
+	refl_sky.ground_horizon_color = Color("#7a6a5c")
+	refl_sky.ground_bottom_color = Color("#3a2e28")
+	refl_sky.sun_angle_max = 1.0
+	var sky := Sky.new()
+	sky.sky_material = refl_sky
+	sky.radiance_size = Sky.RADIANCE_SIZE_64
+	env.sky = sky
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = 1.55
 	env.tonemap_white = 6.0
@@ -329,10 +343,15 @@ func apply_quality() -> void:
 	env.ssr_enabled = fp and q == "alto"
 	env.volumetric_fog_enabled = fp and q != "leve"
 	env.ambient_light_energy = (0.8 if fp else 0.95) * ambient_k
+	_update_fill()
 	vp.msaa_3d = Viewport.MSAA_4X if q == "alto" else Viewport.MSAA_DISABLED
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if q == "alto" else Viewport.SCREEN_SPACE_AA_FXAA
-	vp.scaling_3d_scale = 1.0 if q == "alto" else (0.85 if q == "medio" else 0.7)
+	# resolução cheia no Alto e no Médio (imagem nítida); só o Leve desenha um pouco menor
+	vp.scaling_3d_scale = 1.0 if q != "leve" else 0.85
 	vp.positional_shadow_atlas_size = 4096 if q == "alto" else (2048 if q == "medio" else 1024)
+	# a lâmpada mais importante ganha um pedaço grande do atlas (no site a sombra na parede ficava "quadriculada")
+	vp.positional_shadow_atlas_quad_0 = Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_1
+	vp.positional_shadow_atlas_quad_1 = Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_4
 	RenderingServer.directional_shadow_atlas_set_size(4096 if q == "alto" else (2048 if q == "medio" else 1024), true)
 	# sombras das lâmpadas: no Alto todas; no Médio só a luz do teto do quarto; no Leve nenhuma
 	for id in room.lamps:
@@ -375,7 +394,7 @@ func _watch_fps(raw_dt: float) -> void:
 	var fps := perf_n / perf_t
 	perf_t = 0.0
 	perf_n = 0
-	if fps < 40.0:
+	if fps < (28.0 if OS.has_feature("web") else 40.0):
 		G.quality = "medio" if G.quality == "alto" else "leve"
 		perf_auto += 1
 		perf_wait = 3.0
@@ -455,6 +474,7 @@ func set_mood(m: String) -> void:
 	ambient_k = amb_k
 	env.ambient_light_color = amb
 	env.ambient_light_energy = (0.8 if fp else 0.95) * amb_k
+	_update_fill()
 	env.tonemap_exposure = expo
 	env.volumetric_fog_emission = fog
 	room.moon.light_energy = moon
@@ -463,6 +483,19 @@ func set_mood(m: String) -> void:
 		room.set_lamp("L1", true)
 		room.set_lamp("L2", true)
 		room.set_lamp("L3", true, 0.55)
+
+
+func _update_fill() -> void:
+	if fill == null:
+		return
+	var fp := RenderingServer.get_current_rendering_method() == "forward_plus"
+	var gi := fp and G.quality == "alto"      # com GI (Forward+ Alto) a luz rebatida já faz esse papel
+	fill.light_energy = (0.12 if gi else 0.34) * ambient_k
+	if refl_sky != null:
+		refl_sky.energy_multiplier = 0.45 * ambient_k
+	if coin_mat != null:
+		# no site o ouro não tem o que refletir e ficava marrom: brilha um pouco mais
+		coin_mat.emission_energy_multiplier = 0.4 if fp else 1.1
 
 
 # ---------------------------------------------------------------- câmera
@@ -483,6 +516,16 @@ func _camera() -> void:
 	camera.far = 60
 	cam_pivot.add_child(camera)
 	camera.current = true
+	# luz de preenchimento: sem luz rebatida (no site e no Médio/Leve não tem GI), o lado das coisas
+	# que fica de costas para as lâmpadas virava uma mancha preta (o herói visto de trás, os móveis da casa).
+	# Uma luz fraquinha, sem sombra e sem brilho, vinda da câmera, mostra esse lado.
+	fill = DirectionalLight3D.new()
+	fill.shadow_enabled = false
+	fill.light_specular = 0.0
+	fill.light_color = Color("#c4cbec")
+	fill.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	fill.rotation = Vector3(-0.12, 0, 0)
+	camera.add_child(fill)
 
 
 func _update_camera(dt: float) -> void:
@@ -674,8 +717,10 @@ func _objects() -> void:
 var _block_n := 0
 func _toy_block(col: Color, size: float) -> RigidBody3D:
 	var rb := RigidBody3D.new()
+	# torre em pé: camada 2 (o herói bate). Depois de derrubada vira brinquedo solto (camada 4):
+	# o herói passa empurrando e não fica mais preso nos blocos espalhados pelo chão.
 	rb.collision_layer = 2
-	rb.collision_mask = 7
+	rb.collision_mask = 15
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
 	bs.size = Vector3.ONE * size
@@ -710,8 +755,8 @@ func _toy_block(col: Color, size: float) -> RigidBody3D:
 
 func _make_grab(kind: String, x: float, z: float, col: Color) -> void:
 	var rb := RigidBody3D.new()
-	rb.collision_layer = 2
-	rb.collision_mask = 7
+	rb.collision_layer = 8      # brinquedo solto: o herói passa empurrando (não trava nele)
+	rb.collision_mask = 15
 	var cs := CollisionShape3D.new()
 	var r := 0.25
 	if kind == "bloco":
@@ -1132,6 +1177,8 @@ func nearest_inter():
 				best = {"label": "Pegar " + nm, "act": func(): grab_item(gg)}
 	if best != null:
 		return best
+	if G.can_act() and not player.climb_front_info().is_empty():
+		return {"label": "Escalar", "act": func(): player.climb_front()}
 	if G.owned("hook") > 0 and G.has_arm and player.zip == null and player.hang == null:
 		var br = null
 		var rd := 99.0
@@ -1479,6 +1526,7 @@ func blackout2() -> void:
 		ui.set_obj("Pegue as 3 pilhas nos lugares altos sem ser visto")
 		say("Mestra M.", "Calma. Paciência também é coragem. Os Olhudos não enxergam lá em cima.", 4.5)
 		say("Mestra M.", "Agache (Shift, C ou botão Agachar) para andar escondido e pegue eles por trás.", 4.5)
+		say("Mestra M.", "Uma pilha está em cima do armário. Encoste nele e pule, ou aperte Usar: você escala sozinho.", 4.5)
 		say("Mestra M.", "Pule na cama para ir bem alto. E a TV distrai os Olhudos.", 4.0))
 
 
@@ -1915,6 +1963,7 @@ func smash_tower(tw: Dictionary) -> void:
 	for c in tw.cubes:
 		var rb: RigidBody3D = c
 		rb.freeze = false
+		rb.collision_layer = 8
 		var away := (rb.global_position - pp)
 		away.y = 0
 		away = away.normalized()
