@@ -61,7 +61,9 @@ func _ready() -> void:
 			G.hearts = G.max_hearts
 			for p in main.pilhas:
 				p.g.visible = true
-			main.player.global_position = Vector3(1.0, 3.45, -6.1)
+			main.player.reset_moves()      # tira o empurrão da aranha da foto anterior
+			main.player.invuln = 2.0
+			main.player.global_position = Vector3(0.6, 3.45, -6.2)
 			main.player.yaw = 0.3
 			main.cam_yaw = 0.35
 			main.cam_pitch = 0.22
