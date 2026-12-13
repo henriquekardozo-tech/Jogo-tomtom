@@ -101,7 +101,8 @@ func setup(radius: float, is_big: bool) -> void:
 	add_child(fx)
 	U.outline_tree(self, r * 0.05)
 	if big:
-		shield_m = U.additive(Color("#8a4dff"), 0.22)
+		shield_m = U.additive(Color("#4a2a8a"), 0.12)
+		shield_m.rim_enabled = true
 		shield = U.add(self, U.sph(1.5, 24, 16), shield_m, Vector3.ZERO, false)
 		stars = Node3D.new()
 		stars.position.y = 1.4

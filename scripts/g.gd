@@ -45,6 +45,13 @@ var max_hearts := 5
 var hearts := 5
 var has_arm := false
 var up := {}          # upgrades comprados: id -> quantidade
+var powers: Array = []   # poderes aprendidos com a Mestra: "dash", "luz", "escudo"
+var power := ""          # poder escolhido agora
+const POWER_INFO := {
+	"dash": {"name": "Impulso", "col": Color("#7fe3ff")},
+	"luz": {"name": "Lanterna", "col": Color("#ffe9a8")},
+	"escudo": {"name": "Escudo", "col": Color("#59d6ff")},
+}
 var sneaking := false
 var quality := "alto"
 var touch := false
@@ -61,7 +68,7 @@ var ui: CanvasLayer
 var boxes: Array = []
 
 const PAUSED := ["menu", "letter", "power", "lose", "end", "shop", "lvlcard"]
-const COMBAT := ["stealth", "fight"]
+const COMBAT := ["stealth", "fight", "bonus"]
 
 
 func _ready() -> void:
@@ -89,7 +96,7 @@ func paused() -> bool:
 
 
 func can_move() -> bool:
-	return phase in ["explore", "explore2", "package", "training", "stealth", "fight", "win", "opening", "free", "intro", "casa"]
+	return phase in ["explore", "explore2", "package", "training", "stealth", "fight", "win", "opening", "free", "intro", "casa", "bonus"]
 
 
 func can_act() -> bool:

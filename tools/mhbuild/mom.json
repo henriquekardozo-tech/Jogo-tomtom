@@ -2,7 +2,7 @@
 "gender": 0.0,
 "age": 0.56,
 "proportions": 0.85,
-"height": 0.55,
+"height": 0.6,
 "weight": 0.5,
 "skin": "middleage_lightskinned_female_diffuse.png",
 "proxies": [
@@ -66,14 +66,15 @@
 },
 {
 "name": "Outfit_1",
-"path": "clothes/female_elegantsuit01/female_elegantsuit01.mhclo",
-"rough": 0.8
+"path": "clothes/male_worksuit01/male_worksuit01.mhclo",
+"rough": 0.85
 },
 {
 "name": "Shoes",
-"path": "clothes/shoes04/shoes04.mhclo",
+"path": "clothes/shoes06/shoes06.mhclo",
 "rough": 0.5
 }
 ],
-"texdir": "/home/user/jogo-tomtom/assets/people/tex"
+"texdir": "/home/user/jogo-tomtom/assets/people/tex",
+"muscle": 0.62
 }

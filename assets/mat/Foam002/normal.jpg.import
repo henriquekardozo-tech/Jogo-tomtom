@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bxlsh46e1lp"
-path="res://.godot/imported/shoes04_normal.jpg-21803e864cad92c87a5233679f862ffd.ctex"
+uid="uid://doqvuccg8njew"
+path="res://.godot/imported/normal.jpg-ce5b26eda38bc25d1e807b06355db60c.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/people/tex/shoes04_normal.jpg"
-dest_files=["res://.godot/imported/shoes04_normal.jpg-21803e864cad92c87a5233679f862ffd.ctex"]
+source_file="res://assets/mat/Foam002/normal.jpg"
+dest_files=["res://.godot/imported/normal.jpg-ce5b26eda38bc25d1e807b06355db60c.ctex"]
 
 [params]
 

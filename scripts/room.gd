@@ -229,7 +229,7 @@ func set_lamp(id: String, on: bool, k := 1.0) -> void:
 	(L.light as OmniLight3D).light_energy = L.energy * k if on else 0.0
 	(L.bulb as StandardMaterial3D).emission_energy_multiplier = 3.0 * k if on else 0.05
 	if L.glow:
-		(L.glow as Sprite3D).modulate.a = 0.85 * k if on else 0.0
+		(L.glow as Sprite3D).modulate.a = 0.3 * k if on else 0.0
 	if id == "L3" and switch_t:
 		switch_t.position.y = 1.32 if on else 1.42
 
@@ -365,7 +365,11 @@ func _back_wall() -> void:
 		add(U.sph(0.05, 10, 8), U.metal(Color("#c9a65a"), 0.3), off + Vector3(0, y + 0.16, 0.05), par)
 	add(U.cyl(0.18, 0.22, 0.1, 16), U.plastic(Color.WHITE), Vector3(4.35, 1.35, -6.55))
 	add(U.cyl(0.03, 0.03, 0.45, 8), U.plastic(Color.WHITE), Vector3(4.35, 1.6, -6.55))
-	var shade := U.mat(Color("#ff8fb3"), 0.8)
+	var shade := U.pbr("Fabric019", Color("#efe3cf"), 0.5)
+	shade.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+	shade.emission_enabled = true
+	shade.emission = Color("#ffcf8a")
+	shade.emission_energy_multiplier = 0.35
 	shade.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var cm := U.cyl(0.2, 0.36, 0.4, 18)
 	cm.cap_top = false
@@ -374,8 +378,8 @@ func _back_wall() -> void:
 	sh2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var bulb2 := U.glow(Color("#ffd9a0"), 0.05)
 	add(U.sph(0.1, 12, 10), bulb2, Vector3(4.35, 1.85, -6.55)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var g2 := U.glow_sprite(self, Color("#ffb36b"), 1.6, Vector3(4.35, 1.9, -6.4))
-	make_lamp("L2", Vector3(4.35, 1.95, -6.0), Color("#ffb36b"), 2.6, 10.0, bulb2, g2)
+	var g2 := U.glow_sprite(self, Color("#ffcf96"), 1.2, Vector3(4.35, 1.9, -6.4))
+	make_lamp("L2", Vector3(4.35, 1.95, -6.0), Color("#ffd2a0"), 2.8, 10.0, bulb2, g2)
 	# robozinho de brinquedo
 	var robo := group(Vector3(3.0, 1.3, -6.5))
 	blk(0, 0, 0, 0.36, 0.4, 0.28, U.metal(Color("#8a93a6"), 0.35), robo)

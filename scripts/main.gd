@@ -61,6 +61,7 @@ var slam_ring: MeshInstance3D
 var slam_m: StandardMaterial3D
 var inter: Array = []
 var casa: Node3D
+var lab: Node3D = null        # laboratório da Mestra (fase bônus), criado quando a gente chega lá
 var cam_box := Rect2(-G.RX + 0.35, -G.RZ + 0.35, G.RX * 2 - 0.7, G.RZ * 2 - 0.7)
 var cam_center := Vector3(0, 0, 1.667)
 var cam_focus: Node3D = null
@@ -122,7 +123,7 @@ func _ready() -> void:
 	casa.build(self)
 	_interactions()
 	apply_quality()
-	room.set_lamp("L1", true, 0.5)
+	set_mood("quarto")
 	Sfx.music("")
 
 
@@ -160,6 +161,8 @@ func _input_map() -> void:
 	_key("agachar", [KEY_SHIFT], [JOY_BUTTON_LEFT_SHOULDER])
 	_key("agachar_fixo", [KEY_C], [JOY_BUTTON_B])
 	_key("oficina", [KEY_O], [JOY_BUTTON_BACK])
+	_key("poder", [KEY_Q, KEY_L], [], [[JOY_AXIS_TRIGGER_RIGHT, 1.0]])
+	_key("trocar_poder", [KEY_TAB, KEY_R], [JOY_BUTTON_DPAD_UP], [[JOY_AXIS_TRIGGER_LEFT, 1.0]])
 	_key("graficos", [KEY_G], [])
 	_key("som", [KEY_M], [])
 	_key("ok", [KEY_ENTER, KEY_KP_ENTER], [JOY_BUTTON_START])
@@ -175,6 +178,10 @@ func _unhandled_input(e: InputEvent) -> void:
 			interact()
 		if e.is_action_pressed("braco"):
 			attack()
+		if e.is_action_pressed("poder"):
+			player.use_power()
+		if e.is_action_pressed("trocar_poder"):
+			cycle_power()
 		if e.is_action_pressed("agachar_fixo"):
 			toggle_sneak()
 		if e.is_action_pressed("oficina"):
@@ -225,6 +232,34 @@ func _rotate_cam(rel: Vector2) -> void:
 	cam_pitch = clampf(cam_pitch + rel.y * 0.005, -0.1, 1.2)
 
 
+## Troca o poder escolhido (Impulso → Lanterna → Escudo).
+func cycle_power() -> void:
+	if G.powers.size() < 2:
+		return
+	var i := G.powers.find(G.power)
+	G.power = G.powers[(i + 1) % G.powers.size()]
+	Sfx.play("coin")
+	toast("Poder: " + G.POWER_INFO[G.power].name, 1.0)
+
+
+## Aprende um poder novo (no laboratório da Mestra).
+func learn_power(p: String) -> void:
+	if not p in G.powers:
+		G.powers.append(p)
+	G.power = p
+	ui.show_powers(true)
+
+
+func on_power(p: String) -> void:
+	if lab != null:
+		lab.on_power(p)
+
+
+func dash_tick(pos: Vector3, dir: Vector3) -> void:
+	if lab != null:
+		lab.dash_tick(pos, dir)
+
+
 func toggle_sneak() -> void:
 	sneak_toggle = not sneak_toggle
 	ui.set_sneak_btn(sneak_toggle)
@@ -256,10 +291,10 @@ func _environment() -> void:
 	env.ssao_intensity = 2.0
 	env.ssil_radius = 4.0
 	env.ssil_intensity = 0.8
-	env.volumetric_fog_density = 0.018
-	env.volumetric_fog_albedo = Color("#b8c4ff")
+	env.volumetric_fog_density = 0.012
+	env.volumetric_fog_albedo = Color("#c8ccd8")
 	env.volumetric_fog_emission = Color("#1a1040")
-	env.volumetric_fog_emission_energy = 0.4
+	env.volumetric_fog_emission_energy = 0.3
 	env.volumetric_fog_anisotropy = 0.5
 	env.volumetric_fog_length = 30.0
 	env.adjustment_enabled = true
@@ -323,6 +358,73 @@ func dark_room(k: float, purple := false) -> void:
 	room.nightlight.light_energy = 1.6 if k >= 0.9 else 0.0
 
 
+## Clima de luz de cada momento. Luz natural: a lua fria pela janela, abajures quentes,
+## e o escuro nunca a ponto de não enxergar o caminho.
+var mood := ""
+func set_mood(m: String) -> void:
+	mood = m
+	var fp := RenderingServer.get_current_rendering_method() == "forward_plus"
+	var amb_k := 1.0
+	var amb := Color("#6a6f86")
+	var moon := 2.2
+	var night := 1.4
+	var expo := 1.45
+	var fog := Color("#0d0c14")
+	match m:
+		"quarto":          # noite tranquila: luz do teto fraquinha, luminária e abajur acesos
+			amb = Color("#8f8794")
+			amb_k = 1.4
+			moon = 1.6
+			expo = 1.4
+		"apagao":          # sem pilhas: só a lua e a luz de tomada
+			amb = Color("#55618c")
+			amb_k = 0.85
+			moon = 2.8
+			night = 1.6
+			expo = 1.6
+		"sombra":          # a Sombra apagou tudo
+			amb = Color("#5a5384")
+			amb_k = 0.8
+			moon = 2.6
+			night = 0.0
+			expo = 1.6
+			fog = Color("#140c24")
+		"vitoria":
+			amb = Color("#8f8696")
+			amb_k = 1.25
+			moon = 1.6
+			expo = 1.3
+		"casa_escura":
+			amb = Color("#4f5a80")
+			amb_k = 0.9
+			moon = 0.0
+			night = 0.0
+			expo = 1.55
+		"casa_acesa":
+			amb = Color("#9a8e86")
+			amb_k = 1.2
+			moon = 0.0
+			night = 0.0
+			expo = 1.3
+		"lab":
+			amb = Color("#8c95a6")
+			amb_k = 1.3
+			moon = 0.0
+			night = 0.0
+			expo = 1.25
+	ambient_k = amb_k
+	env.ambient_light_color = amb
+	env.ambient_light_energy = (0.8 if fp else 0.95) * amb_k
+	env.tonemap_exposure = expo
+	env.volumetric_fog_emission = fog
+	room.moon.light_energy = moon
+	room.nightlight.light_energy = night
+	if m == "quarto":
+		room.set_lamp("L1", true)
+		room.set_lamp("L2", true)
+		room.set_lamp("L3", true, 0.55)
+
+
 # ---------------------------------------------------------------- câmera
 func _camera() -> void:
 	cam_pivot = Node3D.new()
@@ -367,8 +469,8 @@ func _update_camera(dt: float) -> void:
 		cam_pivot.rotation.z = 0.0
 		return
 	var aspect := get_viewport().get_visible_rect().size.aspect()
-	var dist := 8.0 if aspect < 1.0 else 6.4
-	var tgt2 := Vector3(pp.x, pp.y + 1.5, pp.z)
+	var dist := 8.6 if aspect < 1.0 else 7.0
+	var tgt2 := Vector3(pp.x, pp.y + 1.75, pp.z)
 	if cam_focus != null:
 		var fp := cam_focus.global_position
 		tgt2 = Vector3(fp.x, fp.y + 1.9, fp.z)
@@ -396,14 +498,14 @@ func _update_camera(dt: float) -> void:
 
 # ---------------------------------------------------------------- objetos do jogo
 func _objects() -> void:
-	coin_mesh = U.cyl(0.19, 0.19, 0.035, 32)
-	coin_mat = U.mat(Color("#e9b949"), 0.28, 1.0)
+	coin_mesh = U.cyl(0.14, 0.14, 0.028, 32)
+	coin_mat = U.mat(Color("#e9b949"), 0.3, 0.7)
 	coin_mat.normal_enabled = true
 	coin_mat.normal_texture = load("res://assets/mat/Paper001/normal.jpg")
 	coin_mat.normal_scale = 0.25
 	coin_mat.emission_enabled = true
 	coin_mat.emission = Color("#8a5a00")
-	coin_mat.emission_energy_multiplier = 0.35
+	coin_mat.emission_energy_multiplier = 0.4
 	# moedas iniciais: chão e uma trilha pelos lugares altos ensinando o caminho
 	for p in [[0,0,3.6],[-1.5,0,-0.6],[2.2,0,-1.8],[-6.8,0,3.6],[5.2,0,-2],[1.6,0,5.2],[-4.5,0,1.5],[4.8,0,2.6],
 			[-5.6,1,-5.4],[-4.4,1,-5.4],[-3.3,1,-5.4],[-7.9,1.03,-6.2],[-2.2,2.03,-5.5],[-3.0,3.12,-6.5],[-0.9,4.32,-6.3],[0.7,4.32,-6.3],
@@ -425,8 +527,9 @@ func _objects() -> void:
 	pkg = Node3D.new()
 	add_child(pkg)
 	pkg.visible = false
-	var card := U.mat(Color("#c99a62"), 0.85)
-	var rib := U.glow(Color("#3ee6e0"), 1.5)
+	var card := U.pbr("Paper001", Color("#c99a62"), 0.5)
+	card.roughness = 0.9
+	var rib := U.glow(Color("#3ee6e0"), 0.6)
 	U.add(pkg, U.rbox(0.9, 0.75, 0.9), card, Vector3(0, 0.375, 0))
 	U.add(pkg, U.rbox(0.92, 0.77, 0.14), rib, Vector3(0, 0.375, 0))
 	U.add(pkg, U.rbox(0.14, 0.77, 0.92), rib, Vector3(0, 0.375, 0))
@@ -451,9 +554,9 @@ func _objects() -> void:
 	_make_grab("travesseiro", -5, 2.6, Color("#ff9ad5"))
 	_make_grab("bloco", 6.2, 4.8, Color("#8a4dff"))
 	# trilha de 10 ganchos dourados no teto
-	var ring_m := U.glow(Color("#ffd23f"), 1.4)
-	ring_m.metallic = 0.8
-	ring_m.roughness = 0.25
+	var ring_m := U.glow(Color("#c9a34a"), 0.35)
+	ring_m.metallic = 0.9
+	ring_m.roughness = 0.3
 	var rod_m := U.metal(Color("#8a7a5a"), 0.35)
 	for p in [[-0.5, 4.5], [-3.0, 2.0], [-4.8, -1.2], [-5.6, -4.2], [-1.0, -3.6], [1.8, -1.8], [4.2, -0.6], [6.4, -3.0], [6.6, 1.4], [3.6, 3.2]]:
 		var g := Node3D.new()
@@ -463,7 +566,7 @@ func _objects() -> void:
 		tor.rotation.x = PI / 2
 		U.add(g, U.cyl(0.025, 0.025, G.WH - 5.55, 6), rod_m, Vector3(0, (G.WH - 5.55) / 2, 0))
 		var gl := U.glow_sprite(g, Color("#ffd23f"), 1.0)
-		gl.modulate.a = 0.35
+		gl.modulate.a = 0.12
 		rings.append({"g": g, "pos": g.position, "glow": gl})
 	# moedas no caminho entre ganchos (só alcança balançando)
 	for ab in [[0, 1], [1, 2], [2, 3], [5, 6], [6, 7], [8, 9], [9, 0]]:
@@ -509,6 +612,7 @@ func _objects() -> void:
 	add_child(slam_ring)
 
 
+var _block_n := 0
 func _toy_block(col: Color, size: float) -> RigidBody3D:
 	var rb := RigidBody3D.new()
 	rb.collision_layer = 2
@@ -523,8 +627,24 @@ func _toy_block(col: Color, size: float) -> RigidBody3D:
 	pmat.bounce = 0.25
 	pmat.friction = 0.8
 	rb.physics_material_override = pmat
-	var m := U.paint(col)
+	# bloco de madeira pintado, com letra (brinquedo de verdade)
+	var m := U.pbr("Wood022", Color(1, 1, 1).lerp(U.real(col), 0.55), 0.8)
+	m.roughness = 0.75
 	U.add(rb, U.rbox(size, size, size), m)
+	_block_n += 1
+	var letter := "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[_block_n % 26]
+	for f in 4:
+		var l := Label3D.new()
+		l.text = letter
+		l.font = ui.font_b
+		l.font_size = 64
+		l.pixel_size = size / 110.0
+		l.modulate = Color(0.12, 0.1, 0.09, 0.85)
+		l.outline_size = 0
+		l.shaded = true
+		l.rotation.y = f * PI / 2
+		l.position = Vector3(sin(f * PI / 2), 0, cos(f * PI / 2)) * (size / 2.0 + 0.004)
+		rb.add_child(l)
 	add_child(rb)
 	return rb
 
@@ -568,11 +688,11 @@ func spawn_coin(x: float, y: float, z: float, pop := false) -> void:
 	add_child(g)
 	var m := U.add(g, coin_mesh, coin_mat)
 	m.rotation.x = PI / 2
-	g.position = Vector3(x, y + 0.5, z)
+	g.position = Vector3(x, y + 0.38, z)
 	var vel = null
 	if pop:
 		vel = Vector3(randf_range(-2.5, 2.5), randf_range(4, 6), randf_range(-2.5, 2.5))
-	coins.append({"g": g, "base": y + 0.5, "ph": randf() * 6.0, "vel": vel, "age": 0.0})
+	coins.append({"g": g, "base": y + 0.38, "ph": randf() * 6.0, "vel": vel, "age": 0.0})
 
 
 func burst(p: Vector3, col: Color, n: int, spd: float) -> void:
@@ -1116,7 +1236,7 @@ func start_game() -> void:
 	hud()
 	Sfx.music("calm")
 	ui.banner("NÍVEL 1", "A Carta Misteriosa", 3.0)
-	room.set_lamp("L1", true, 0.5)
+	set_mood("quarto")
 	say("{n}", "Que noite estranha... não consigo dormir.")
 	say("{n}", "Ué? O que é aquilo brilhando na escrivaninha?")
 	ui.set_obj("Descubra o que brilha na escrivaninha. Explore o quarto e pegue moedas!")
@@ -1140,7 +1260,7 @@ func letter_ok() -> void:
 	ui.show_modal("letter", false)
 	G.phase = "package"
 	Sfx.play("paper")
-	say("{n}", "\"O que está por vir\"? Que medo...")
+	say("{n}", "Mestra M.? Quem será? E que medos são esses...")
 	ui.set_obj("Ouviu isso? Alguma coisa caiu no tapete!")
 	after(1.2, func():
 		pkg.visible = true
@@ -1168,6 +1288,9 @@ func open_package() -> void:
 			power_modal("Novo poder!", "Braço Mecânico nº 1", "Um braço robótico saiu da mochila e se prendeu nas suas costas. Ele obedece você! Para esticar o braço e acertar as coisas, %s." % how, "Vamos testar!", func():
 				G.phase = "training"
 				ui.set_obj("Teste o braço: derrube as 3 torres de blocos")
+				Sfx.tone(1400, 1400, 0.08, "sq", 0.03)
+				say("Mestra M.", "Olá, {n}. Aqui é a Mestra M., falando pelo rádio da mochila.", 3.6)
+				say("Mestra M.", "Fui eu que construí esse braço para você. Primeira lição: respire, mire e só então ataque.", 4.4)
 				say("{n}", "Isso é demais! Vou testar nessas torres de blocos.")
 				marker_pts = []
 				for t in towers:
@@ -1274,7 +1397,7 @@ func blackout2() -> void:
 	clear_talk()
 	for id in ["L1", "L2", "L3"]:
 		room.set_lamp(id, false)
-	dark_room(0.62, true)
+	set_mood("apagao")
 	for e in room.under_eyes:
 		e.visible = true
 	shake = 0.3
@@ -1297,8 +1420,9 @@ func blackout2() -> void:
 		_pilhas_hud()
 		G.phase = "stealth"
 		ui.set_obj("Pegue as 3 pilhas nos lugares altos sem ser visto")
-		say("Dica", "Os Olhudos não enxergam lá em cima. Agache (Shift, C ou botão Agachar) para andar escondido e pegue eles por trás!", 5.5)
-		after(6.0, func(): say("Dica", "Pule na cama para ir bem alto! E a TV distrai os Olhudos.", 4.0)))
+		say("Mestra M.", "Calma. Paciência também é coragem. Os Olhudos não enxergam lá em cima.", 4.5)
+		say("Mestra M.", "Agache (Shift, C ou botão Agachar) para andar escondido e pegue eles por trás.", 4.5)
+		say("Mestra M.", "Pule na cama para ir bem alto. E a TV distrai os Olhudos.", 4.0))
 
 
 func _pilhas_hud() -> void:
@@ -1338,7 +1462,7 @@ func pilha_got(p: Dictionary) -> void:
 		say("{n}", "Peguei todas! Vou colocar de volta nas luzes.", 2.6, func():
 			for id in ["L1", "L2", "L3"]:
 				room.set_lamp(id, true)
-			dark_room(1.0)
+			set_mood("quarto")
 			Sfx.play("light")
 			flash(Color("#fff6c8"), 0.6)
 			say("Olhudos", "Ahh, que claridade! A gente vai dormir...", 2.6, func(): after(1.0, func(): level_card(2))))
@@ -1362,7 +1486,7 @@ func blackout3() -> void:
 	clear_talk()
 	for id in ["L1", "L2", "L3"]:
 		room.set_lamp(id, false)
-	dark_room(0.55, true)
+	set_mood("sombra")
 	for e in room.under_eyes:
 		e.visible = true
 	say("???", "Hehehe... você acendeu as luzes, mas eu apaguei de novo!", 3.0)
@@ -1383,7 +1507,7 @@ func blackout3() -> void:
 		ui.set_boss(1.0)
 		hud()
 		Sfx.music("boss")
-		say("Dica", "A Sombra é forte no escuro. Acenda uma luz com Usar e depois ataque!", 4.0))
+		say("Mestra M.", "Pense antes de agir. A Sombra é forte no escuro: acenda uma luz (Usar) e depois ataque!", 4.5))
 
 
 func lamp_on(id: String) -> void:
@@ -1421,7 +1545,7 @@ func boss_hit(dmg: int) -> void:
 		shake = 0.4
 		if st == 2:
 			say("Sombra", "Grrr! Isso faz cócegas! Apaguei tudo de novo!", 3.0)
-			say("Dica", "Cuidado com o PISÃO da Sombra! Quando aparecer o círculo, pule ou fuja!", 4.0)
+			say("Mestra M.", "Olhe o chão! Quando aparecer o círculo do PISÃO, pule ou saia de perto.", 4.0)
 			boss.slam_cd = 3.0
 		else:
 			say("Sombra", "Você não tem medo de mim?! Trovãozinho, me ajuda!", 3.0)
@@ -1444,7 +1568,7 @@ func boss_defeated() -> void:
 	for id in ["L1", "L2", "L3"]:
 		lamp_cd[id] = 0.0
 		room.set_lamp(id, true)
-	dark_room(1.15)
+	set_mood("vitoria")
 	Sfx.play("win")
 	flash(Color.WHITE, 0.8)
 	ui.set_obj("")
@@ -1462,7 +1586,9 @@ func boss_defeated() -> void:
 			d.want = 1.0
 		for i in 12:
 			spawn_coin(player.global_position.x + randf_range(-1, 1), player.global_position.y, player.global_position.z + randf_range(-1, 1), true))
-	say("{n}", "Ufa... e eu acho que isso foi só o começo.", 3.0, func():
+	say("Mestra M.", "Eu sabia que você conseguia. Estou muito orgulhosa de você.", 3.4)
+	say("Mestra M.", "Agora saia do quarto. Tem alguém esperando por você na sala.", 3.4)
+	say("{n}", "Mestra M.? Quem é você, afinal?", 2.6, func():
 		G.phase = "free"
 		ui.set_obj("Pegue as moedas e saia pela porta do quarto")
 		marker_pts = [Vector3(-8.6, 3.6, 3.5)]
@@ -1479,12 +1605,23 @@ func exit_room() -> void:
 		casa.enter())
 
 
-## Fim da fase (depois da conversa com a mamãe).
+## Fase bônus: o laboratório da Mestra (a mamãe), no porão.
+func start_bonus() -> void:
+	if lab == null:
+		lab = load("res://scripts/lab.gd").new()
+		add_child(lab)
+		lab.build(self)
+		var lb = lab
+		inter.append({"pos": Vector3(lb.X(lb.XA + 1.2), lb.FY, 3.2), "label": "Ler o Mural das Mestras", "r": 2.6, "can": func(): return lb.can_mural(), "act": func(): lb.read_mural()})
+	lab.enter()
+
+
+## Fim da fase (depois do treino com a Mestra).
 func finish_phase() -> void:
 	after(1.5, func():
 		var ac := arm_count()
-		ui.end_text.text = "%s enfrentou o medo do escuro. E a mamãe mostrou que coragem é sentir medo e ir mesmo assim." % G.hero.name
-		ui.end_stats.text = "%d moedas · Nível %d · %d %s" % [G.coins, G.hero_lv, ac, "braços mecânicos" if ac > 1 else "braço mecânico"]
+		ui.end_text.text = "%s enfrentou o medo do escuro e treinou com a Mestra: a mamãe, engenheira e inventora dos braços mecânicos. Coragem é sentir medo e agir mesmo assim." % G.hero.name
+		ui.end_stats.text = "%d moedas · Nível %d · %d %s · %d poderes novos" % [G.coins, G.hero_lv, ac, "braços mecânicos" if ac > 1 else "braço mecânico", G.powers.size()]
 		ui.show_modal("end")
 		G.phase = "end"
 		Sfx.play("win"))
@@ -1492,6 +1629,10 @@ func finish_phase() -> void:
 
 func hurt_player(src: Vector3) -> void:
 	if player.invuln > 0.0 or not G.phase in G.COMBAT or player.zip != null or player.hang != null or player.climb != null:
+		return
+	if player.shield_t > 0.0:
+		Sfx.play("block")
+		burst(player.global_position + Vector3(0, 1.2, 0), Color("#59d6ff"), 10, 3.0)
 		return
 	G.hearts -= 1
 	hud()
@@ -1504,10 +1645,13 @@ func hurt_player(src: Vector3) -> void:
 	player.knock = Vector3(pp.x - src.x, 0, pp.z - src.z).normalized() * 8.0
 	player.vy = 4.0
 	player.on_ground = false
+	if G.hearts <= 0 and G.phase == "bonus":
+		lab.on_down()
+		return
 	if G.hearts <= 0:
 		G.phase = "lose"
 		ui.lose_title.text = "Ops! Os medos te pegaram." if G.level == 2 else "Ops! A Sombra te pegou."
-		ui.lose_text.text = "Dica: fique nos lugares altos, ande agachado e pegue os Olhudos POR TRÁS." if G.level == 2 else "Dica: acenda uma luz (Usar), ataque quando a Sombra estiver tonta, e PULE o pisão."
+		ui.lose_text.text = "Mestra M.: \"Cair faz parte. Fique nos lugares altos, ande agachado e pegue os Olhudos POR TRÁS.\"" if G.level == 2 else "Mestra M.: \"Cair faz parte. Acenda uma luz (Usar), ataque quando a Sombra estiver tonta e PULE o pisão.\""
 		ui.show_modal("lose")
 
 
@@ -1554,7 +1698,7 @@ func retry() -> void:
 			room.set_lamp(id, false)
 		player.global_position = Vector3(3, 0, 3)
 		G.phase = "fight"
-		say("Dica", "Acenda uma luz (Usar) e ataque quando a Sombra estiver tonta!", 3.5)
+		say("Mestra M.", "Errar faz parte de aprender. Acenda uma luz (Usar) e ataque quando a Sombra estiver tonta!", 4.0)
 	hud()
 
 
@@ -1575,6 +1719,8 @@ func targets() -> Array:
 		t.append({"kind": "spider", "pos": s.pos, "r": 0.35, "y": 0.35, "s": s})
 	if trovao.alive:
 		t.append({"kind": "trovao", "pos": trovao.pos, "r": 0.7, "y": trovao.y})
+	if lab != null:
+		t.append_array(lab.targets())
 	return t
 
 
@@ -1636,6 +1782,8 @@ func do_hit() -> void:
 
 func hit_target(t: Dictionary, dmg: int, thrown: bool) -> void:
 	match t.kind:
+		"lab":
+			lab.hit(t, dmg, thrown)
 		"tower":
 			smash_tower(t.tw)
 		"min":
@@ -1654,7 +1802,7 @@ func hit_target(t: Dictionary, dmg: int, thrown: bool) -> void:
 				Sfx.play("block")
 				burst(Vector3(boss.pos.x, 1.4, boss.pos.z), Color("#cbb2ff"), 8, 3.0)
 				if hint_cd <= 0.0:
-					say("Dica", "Bloqueado! A Sombra é forte no escuro. Acenda uma luz (Usar)!", 2.8)
+					say("Mestra M.", "Bloqueado! No escuro ela é forte. Primeiro a luz (Usar), depois o golpe.", 3.0)
 					hint_cd = 6.0
 
 
@@ -1763,6 +1911,9 @@ func _process(dt: float) -> void:
 	_update_camera(dt)
 	room.animate(dt, player.global_position)
 	casa.update(dt)
+	if lab != null:
+		lab.update(dt)
+	ui.update_power(player)
 	_update_world(dt)
 	# dica de interação
 	var it = null
@@ -2013,7 +2164,7 @@ func _update_boss(dt: float) -> void:
 		boss.rotation.z = sin(G.time * 6.0) * 0.2
 	boss.animate_wisps(4.0)
 	boss.shield.visible = boss.state == "chase" and not stunned
-	boss.shield_m.albedo_color.a = 0.18 + sin(G.time * 4.0) * 0.07
+	boss.shield_m.albedo_color.a = 0.08 + sin(G.time * 4.0) * 0.03
 	boss.stars.visible = stunned
 	boss.stars.rotation.y += dt * 4.0
 	if boss.slam == null:

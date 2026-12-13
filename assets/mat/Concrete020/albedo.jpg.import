@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bfebjfo58mywv"
-path="res://.godot/imported/shoes04_diffuse.jpg-8d1039c9bb35971202d73995d9599cf4.ctex"
+uid="uid://bghk1011we4vi"
+path="res://.godot/imported/albedo.jpg-fcbd75b980cdc64a62e9d4628a164e8e.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/people/tex/shoes04_diffuse.jpg"
-dest_files=["res://.godot/imported/shoes04_diffuse.jpg-8d1039c9bb35971202d73995d9599cf4.ctex"]
+source_file="res://assets/mat/Concrete020/albedo.jpg"
+dest_files=["res://.godot/imported/albedo.jpg-fcbd75b980cdc64a62e9d4628a164e8e.ctex"]
 
 [params]
 

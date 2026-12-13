@@ -45,16 +45,15 @@
   "alpha": true
  },
  "Outfit_1": {
-  "rough": 0.8,
-  "albedo": "female_elegantsuit01_diffuse.jpg",
+  "rough": 0.85,
+  "albedo": "male_worksuit01_diffuse.jpg",
   "alpha": false,
-  "normal": "female_elegantsuit01_normal.jpg"
+  "normal": "male_worksuit01_normal.jpg"
  },
  "Shoes": {
   "rough": 0.5,
-  "albedo": "shoes04_diffuse.jpg",
-  "alpha": false,
-  "normal": "shoes04_normal.jpg"
+  "albedo": "shoes06_diffuse.jpg",
+  "alpha": false
  },
  "Skin": {
   "rough": 0.55,

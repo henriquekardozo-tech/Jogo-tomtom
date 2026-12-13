@@ -398,7 +398,7 @@ static func model(parent: Node3D, name: String, pos: Vector3, height := 0.0, ry 
 	parent.add_child(holder)
 	holder.add_child(s)
 	var bb := _aabb_local(s, Transform3D.IDENTITY)
-	var k := 1.34
+	var k := Human.K
 	if height > 0.0:
 		k = height / maxf(bb.size.y, 0.001)
 	if fit != Vector3.ZERO:

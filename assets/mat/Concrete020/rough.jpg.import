@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://hhaebt1gxbmh"
-path="res://.godot/imported/female_elegantsuit01_normal.jpg-c8b607f52cc13764d88628cf7b8be1d0.ctex"
+uid="uid://dmarbwx4b036e"
+path="res://.godot/imported/rough.jpg-62b458f6f52c8e936a38c3f4907e13cc.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/people/tex/female_elegantsuit01_normal.jpg"
-dest_files=["res://.godot/imported/female_elegantsuit01_normal.jpg-c8b607f52cc13764d88628cf7b8be1d0.ctex"]
+source_file="res://assets/mat/Concrete020/rough.jpg"
+dest_files=["res://.godot/imported/rough.jpg-62b458f6f52c8e936a38c3f4907e13cc.ctex"]
 
 [params]
 

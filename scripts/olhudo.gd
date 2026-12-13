@@ -84,6 +84,8 @@ func setup(pts: Array, c: Color) -> void:
 	fan = MeshInstance3D.new()
 	fan.mesh = _fan_mesh()
 	fan_m = U.unshaded(Color("#ffd23f"), 0.3)
+	fan_m.vertex_color_use_as_albedo = true
+	fan_m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	fan_m.render_priority = 1
 	fan.material_override = fan_m
 	fan.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -106,9 +108,9 @@ func _fan_mesh() -> ArrayMesh:
 	for i in n:
 		var a0 := -HALF + 2.0 * HALF * i / n
 		var a1 := -HALF + 2.0 * HALF * (i + 1) / n
-		st.set_color(Color(1, 1, 1, 0.5))
+		st.set_color(Color(1, 1, 1, 1.0))
 		st.add_vertex(Vector3.ZERO)
-		st.set_color(Color(1, 1, 1, 1))
+		st.set_color(Color(1, 1, 1, 0.15))
 		st.add_vertex(Vector3(sin(a1), 0, cos(a1)) * RANGE)
 		st.add_vertex(Vector3(sin(a0), 0, cos(a0)) * RANGE)
 	return st.commit()
@@ -218,7 +220,8 @@ func update(dt: float, stealth: bool) -> int:
 	if qs.visible:
 		qs.modulate.a = 0.6 + sus * 0.4
 	var c: Color = FANC.get(state, Color("#ffd23f"))
-	fan_m.albedo_color = Color(c, 0.4 if state == "alert" else 0.26 + sin(G.time * 3.0) * 0.05)
+	# luz do olho no chão: suave, como uma lanterna (mais forte quando ele te vê)
+	fan_m.albedo_color = Color(c.lerp(Color.WHITE, 0.35), 0.4 if state == "alert" else 0.2 + sin(G.time * 3.0) * 0.03)
 	bulb_m.albedo_color = c
 	bulb_m.emission = c
 	fan.global_position = Vector3(pos.x, 0.045, pos.z)

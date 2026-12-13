@@ -37,7 +37,7 @@ func _ready() -> void:
 			main.cam_yaw = 2.6
 			main.cam_pitch = 0.2],
 		["furtividade", func():
-			main.dark_room(0.62, true)
+			main.set_mood("apagao")
 			for id in ["L1", "L2", "L3"]:
 				main.room.set_lamp(id, false)
 			G.phase = "stealth"
@@ -92,38 +92,117 @@ func _ready() -> void:
 			main.cam_pitch = 0.12],
 		["corredor", func():
 			main.clear_talk()
-			main.next_line()
-			main.casa.mom_pos = Vector3(main.casa.OX - 4.8, 0, -7.0)
+			main.casa.talked = true
+			main.casa.mom_pos = Vector3(main.casa.OX - 4.8, 0, -7.4)
 			main.casa.mom_yaw = PI
-			main.casa.mom.play("Idle_Lantern")
-			main.casa.shake = 1.0
+			main.casa.mom.play("Spell_Simple_Idle")
+			main.casa.gather = 1.0
+			main.casa.lantern_boost = 0.6
+			main.say("Mamãe", "Vocês são feitas de medo. O medo pode até falar comigo, mas quem decide sou eu.", 30.0)
 			main.cam_focus = main.casa.mom
 			main.cam_box = Rect2(main.casa.OX - 6.0, -14.5, 14.0, 19.0)
 			main.cam_yaw = 0.15
 			main.cam_pitch = 0.25],
 		["luz_casa", func():
-			main.casa.shake = 0.0
+			main.casa.gather = 1.0
+			main.casa.dispel = 1.0
 			main.casa.lights_k = 0.01
-			main.dark_room(1.1)
+			main.set_mood("casa_acesa")
 			main.cam_focus = null
-			main.casa.mom_pos = main.player.global_position + Vector3(-1.6, 0, -0.4)
+			main.casa.mom_pos = main.player.global_position + Vector3(-1.9, 0, -0.5)
 			main.casa._face_each_other()
 			main.casa.mom.play("Idle_Talking")
-			main.say("Mamãe", "Coragem não é não ter medo. É sentir o medo e ir mesmo assim.", 30.0)
+			main.clear_talk()
+			main.say("Mamãe", "Coragem não é não ter medo. É sentir o medo e agir mesmo assim.", 30.0)
 			main.cam_box = Rect2(main.casa.SALA.position.x + 0.4, main.casa.SALA.position.y + 0.4, 13.2, 9.2)
 			main.cam_yaw = 2.0
 			main.cam_pitch = 0.15],
+		["lab", func():
+			main.clear_talk()
+			main.start_bonus()
+			main.clear_talk()
+			G.phase = "bonus"
+			var L = main.lab
+			L.stage = "dash"
+			L.mom_pos = Vector3(L.X(-13.0), L.FY, 1.5)
+			main.player.global_position = Vector3(L.X(-15.5), L.FY, -1.0)
+			main.cam_yaw = -1.0
+			main.cam_pitch = 0.25
+			main.snap_camera()],
+		["lab_fosso", func():
+			var L = main.lab
+			L.mom_pos = L._mom_spot(-4.0)
+			main.learn_power("dash")
+			main.player.global_position = Vector3(L.X(-9.0), L.FY, 0.5)
+			main.player.yaw = PI / 2
+			main.cam_yaw = -PI / 2 - 0.9
+			main.cam_pitch = 0.3
+			main.snap_camera()],
+		["lab_lanterna", func():
+			var L = main.lab
+			main.player.dash_t = 0.0
+			L._break_wall(Vector3(1, 0, 0))
+			main.clear_talk()
+			G.phase = "bonus"
+			L.stage = "luz"
+			L._spawn_minis()
+			main.learn_power("luz")
+			main.player.global_position = Vector3(L.X(15.0), L.FY, -1.5)
+			main.player.yaw = PI
+			main.player.light_t = 30.0
+			main.cam_yaw = 0.5
+			main.cam_pitch = 0.25
+			main.snap_camera()],
+		["lab_escudo", func():
+			var L = main.lab
+			main.player.light_t = 0.0
+			L._luz_done()
+			main.clear_talk()
+			G.phase = "bonus"
+			L.stage = "escudo"
+			main.learn_power("escudo")
+			main.player.global_position = Vector3(L.X(33.0), L.FY, 0.0)
+			main.player.yaw = PI / 2
+			main.player.shield_t = 30.0
+			for c in L.cannons:
+				L._fire(c.pos, (main.player.global_position + Vector3(0, 1.3, 0) - c.pos).normalized() * 4.0, 0, false)
+			main.cam_yaw = -PI / 2 - 0.7
+			main.cam_pitch = 0.2
+			main.snap_camera()],
+		["lab_robo", func():
+			var L = main.lab
+			main.player.shield_t = 0.0
+			L._escudo_done()
+			main.clear_talk()
+			G.phase = "bonus"
+			L.stage = "robo"
+			L.robot.state = "aim"
+			L.robot.t = 0.0
+			L.mom_pos = L._mom_spot(44.0)
+			main.player.global_position = Vector3(L.X(46.0), L.FY, 1.0)
+			main.player.yaw = PI / 2
+			main.cam_yaw = -PI / 2 - 0.5
+			main.cam_pitch = 0.22
+			main.snap_camera()],
 	]
+
+
+func _want(n: String) -> bool:
+	var f := OS.get_environment("SHOTS")
+	return f == "" or n in f.split(",")
 
 
 func _process(dt: float) -> void:
 	t += dt
-	if t < 1.6:
+	var wait := 1.6
+	if i > 0 and not _want(shots[i - 1][0]):
+		wait = 0.3
+	if t < wait:
 		return
-	if i > 0:
+	if i > 0 and _want(shots[i - 1][0]):
 		var img := get_viewport().get_texture().get_image()
 		img.save_png(dir + "/%02d_%s.png" % [i - 1, shots[i - 1][0]])
-		print("foto ", shots[i - 1][0], " cam=", main.camera.global_position, " hit=", main.spring.get_hit_length(), " player=", main.player.global_position)
+		print("foto ", shots[i - 1][0])
 	if i >= shots.size():
 		get_tree().quit()
 		return
