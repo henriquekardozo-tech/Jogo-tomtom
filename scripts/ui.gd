@@ -49,6 +49,11 @@ var menu_scroll: ScrollContainer
 var touch_box: Control
 var joy: Control
 var sneak_btn: Control
+var pw_box: HBoxContainer
+var pw_name: Label
+var pw_bar: ProgressBar
+var pw_btn: Control
+var pw_swap: Control
 var shop_list: VBoxContainer
 var shop_coins: Label
 var top_r: HBoxContainer
@@ -309,6 +314,19 @@ func _hud() -> void:
 	xp_bar.show_percentage = false
 	xp_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(xp_bar)
+	# poder escolhido (aparece depois do laboratório da Mestra)
+	pw_box = HBoxContainer.new()
+	pw_box.visible = false
+	pw_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tl.add_child(pw_box)
+	pw_name = L("", 22, CYAN, true, 8)
+	pw_box.add_child(pw_name)
+	pw_bar = ProgressBar.new()
+	pw_bar.custom_minimum_size = Vector2(90, 12)
+	pw_bar.show_percentage = false
+	pw_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pw_bar.add_theme_stylebox_override("fill", _sb(CYAN, 6, 0, Color.WHITE, 0))
+	pw_box.add_child(pw_bar)
 	pilhas_box = HBoxContainer.new()
 	pilhas_box.visible = false
 	tl.add_child(pilhas_box)
@@ -574,11 +592,33 @@ func _touch() -> void:
 	_tb("Braço", PINK, 56, Vector2(-310, -140), func(): G.main.attack())
 	_tb("Usar", Color("#7b5cff"), 48, Vector2(-150, -300), func(): G.main.interact())
 	sneak_btn = _tb("Agachar", Color("#3a8bd8"), 44, Vector2(-290, -270), func(): G.main.toggle_sneak())
+	pw_btn = _tb("Poder", Color("#1fb5c9"), 50, Vector2(-440, -150), func(): G.player.use_power())
+	pw_swap = _tb("Trocar", Color("#3a2c7a"), 36, Vector2(-410, -270), func(): G.main.cycle_power())
+	pw_btn.visible = false
+	pw_swap.visible = false
 	touch_box = tmp
 
 
 func joy_vec() -> Vector2:
 	return (joy as Joy).v
+
+
+func show_powers(v: bool) -> void:
+	pw_box.visible = v
+	pw_btn.visible = v
+	pw_swap.visible = v and G.powers.size() > 1
+
+
+func update_power(pl: Node) -> void:
+	if not pw_box.visible or G.power == "":
+		return
+	var info: Dictionary = G.POWER_INFO[G.power]
+	pw_name.text = info.name + ("" if G.touch else "  [Q]")
+	pw_name.add_theme_color_override("font_color", info.col)
+	pw_bar.value = pl.power_frac(G.power) * 100.0
+	pw_swap.visible = G.powers.size() > 1
+	(pw_btn as TouchBtn).label = info.name
+	pw_btn.queue_redraw()
 
 
 func set_sneak_btn(on: bool) -> void:
@@ -622,7 +662,7 @@ func _menu() -> void:
 	var go := B("Começar!", func(): start_pressed.emit(), YEL)
 	go.add_theme_font_size_override("font_size", 30)
 	v.add_child(go)
-	var help := L("WASD ou setas: andar · Espaço: pular\nE: usar, pegar e gancho · Clique ou J: braço mecânico\nShift ou C: agachar · O: oficina · G: gráficos\nArraste o mouse: girar a câmera · Controle de videogame também funciona\nNo celular aparecem botões na tela.", 16, Color("#d8d0ff"))
+	var help := L("WASD ou setas: andar · Espaço: pular\nE: usar, pegar e gancho · Clique ou J: braço mecânico\nShift ou C: agachar · Q: poder · Tab: trocar poder · O: oficina · G: gráficos\nArraste o mouse: girar a câmera · Controle de videogame também funciona\nNo celular aparecem botões na tela.", 16, Color("#d8d0ff"))
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help.custom_minimum_size = Vector2(460, 0)
 	v.add_child(help)
@@ -744,14 +784,14 @@ func _modals() -> void:
 	paper.add_child(pv)
 	letter_name = L("Para Tomtom,", 26, INK, true)
 	pv.add_child(letter_name)
-	for t in ["Você não me conhece, mas eu conheço você.",
-			"Dentro do pacote está uma tecnologia que ninguém mais no mundo tem. Ela vai crescer junto com você: mais braços, mais força, mais habilidades.",
-			"Você vai precisar dela para enfrentar o que está por vir. Os medos que você esconde estão ficando fortes... e hoje à noite o primeiro deles vai sair.",
-			"Use com coragem. E com responsabilidade."]:
+	for t in ["Eu conheço você melhor do que você imagina.",
+			"Dentro do pacote está uma tecnologia que eu mesma construí. Ela vai crescer junto com você: mais braços, mais força, mais habilidades.",
+			"Hoje à noite os seus medos vão aparecer. Você não vai enfrentar isso sem ajuda: eu vou falar com você pelo rádio da mochila.",
+			"Coragem não é não ter medo. É sentir o medo e agir mesmo assim."]:
 		var l := _wrap_label(t, 21, INK, 520)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		pv.add_child(l)
-	var sig := L("Um amigo do futuro", 22, INK, true)
+	var sig := L("Mestra M.", 22, INK, true)
 	sig.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	pv.add_child(sig)
 	v.add_child(B("Guardar a carta", func(): G.main.letter_ok()))

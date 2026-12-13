@@ -125,6 +125,7 @@ static func unshaded(c: Color, alpha := 1.0) -> StandardMaterial3D:
 	if alpha < 1.0:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		m.disable_fog = true
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return m
 
@@ -133,6 +134,7 @@ static func additive(c: Color, alpha := 0.5) -> StandardMaterial3D:
 	var m := unshaded(c, alpha)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.disable_fog = true      # aditivo + névoa somava a névoa duas vezes (borrão claro)
 	m.no_depth_test = false
 	return m
 
@@ -398,7 +400,7 @@ static func model(parent: Node3D, name: String, pos: Vector3, height := 0.0, ry 
 	parent.add_child(holder)
 	holder.add_child(s)
 	var bb := _aabb_local(s, Transform3D.IDENTITY)
-	var k := 1.34
+	var k := Human.K
 	if height > 0.0:
 		k = height / maxf(bb.size.y, 0.001)
 	if fit != Vector3.ZERO:
@@ -408,6 +410,14 @@ static func model(parent: Node3D, name: String, pos: Vector3, height := 0.0, ry 
 	holder.position = pos
 	holder.rotation.y = ry
 	return holder
+
+
+## Tira a sombra de um modelo (ex.: cúpula de luminária com a luz dentro: senão recorta manchas duras no chão).
+static func no_shadows(n: Node) -> void:
+	if n is GeometryInstance3D:
+		(n as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for c in n.get_children():
+		no_shadows(c)
 
 
 static func _aabb_local(n: Node, xf: Transform3D) -> AABB:

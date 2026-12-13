@@ -32,13 +32,16 @@ func setup(radius: float, is_big: bool) -> void:
 	big = is_big
 	# sombra "de verdade": quase preta, fosca, com um brilho frio só na borda
 	mat = U.pbr("Carpet016", Color("#14101c"), 0.6)
-	mat.roughness = 1.0
+	mat.roughness = 0.65     # com 1.0 o "rim" do Godot vira luz no corpo todo (ficava lilás claro)
 	mat.emission_enabled = true
 	mat.emission = Color("#2b0f55")
 	mat.emission_energy_multiplier = 0.35
 	mat.rim_enabled = true
-	mat.rim = 1.0
-	mat.rim_tint = 0.1
+	mat.rim = 0.8
+	mat.rim_tint = 0.3
+	# sem reflexo nem luz ambiente: senão ela espelhava o quarto e ficava azul-lilás clara
+	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	mat.disable_ambient_light = true
 	var b := U.add(self, U.sph(r, 28, 20), mat)
 	b.scale.y = 1.1
 	for i in 7:
@@ -94,6 +97,7 @@ func setup(radius: float, is_big: bool) -> void:
 	sm.albedo_texture = U.tex("glow")
 	sm.albedo_color = Color(0.05, 0.02, 0.09, 0.55)
 	sm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	sm.disable_fog = true     # 40 camadas de fumaça somavam a névoa e a Sombra ficava lilás clara
 	sm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	q.material = sm
 	fx.draw_pass_1 = q
@@ -101,7 +105,8 @@ func setup(radius: float, is_big: bool) -> void:
 	add_child(fx)
 	U.outline_tree(self, r * 0.05)
 	if big:
-		shield_m = U.additive(Color("#8a4dff"), 0.22)
+		shield_m = U.additive(Color("#4a2a8a"), 0.12)
+		shield_m.rim_enabled = true
 		shield = U.add(self, U.sph(1.5, 24, 16), shield_m, Vector3.ZERO, false)
 		stars = Node3D.new()
 		stars.position.y = 1.4

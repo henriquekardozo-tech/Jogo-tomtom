@@ -3,7 +3,7 @@ extends Node3D
 ## Uma pessoa realista (corpo MakeHuman CC0 + animações de captura de movimento CC0).
 ## kind: "hero_boy", "hero_girl" ou "mom".
 
-const K := 1.34          # o quarto do jogo é maior que um quarto de verdade; as pessoas acompanham
+const K := 1.6           # escala do mundo: 1 metro de verdade = 1,6 unidades do jogo (móveis e pessoas iguais)
 const LIB_PATH := "res://assets/anim/human_anims.res"
 
 # tons de pele: textura base + cor que multiplica

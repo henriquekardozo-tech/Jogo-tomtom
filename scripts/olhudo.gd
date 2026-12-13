@@ -84,6 +84,9 @@ func setup(pts: Array, c: Color) -> void:
 	fan = MeshInstance3D.new()
 	fan.mesh = _fan_mesh()
 	fan_m = U.unshaded(Color("#ffd23f"), 0.3)
+	fan_m.vertex_color_use_as_albedo = true
+	fan_m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	fan_m.disable_fog = true
 	fan_m.render_priority = 1
 	fan.material_override = fan_m
 	fan.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -100,17 +103,32 @@ func setup(pts: Array, c: Color) -> void:
 
 
 func _fan_mesh() -> ArrayMesh:
+	## luz do olho no chão: forte perto do Olhudo e sumindo com a distância,
+	## com uma linha fina na ponta para mostrar até onde ele enxerga
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var n := 24
-	for i in n:
-		var a0 := -HALF + 2.0 * HALF * i / n
-		var a1 := -HALF + 2.0 * HALF * (i + 1) / n
-		st.set_color(Color(1, 1, 1, 0.5))
-		st.add_vertex(Vector3.ZERO)
-		st.set_color(Color(1, 1, 1, 1))
-		st.add_vertex(Vector3(sin(a1), 0, cos(a1)) * RANGE)
-		st.add_vertex(Vector3(sin(a0), 0, cos(a0)) * RANGE)
+	var na := 28
+	var rs := [0.0, 0.12, 0.25, 0.4, 0.55, 0.7, 0.85, 0.95, 0.955, 1.0]
+	var pts := []
+	for j in rs.size():
+		var row := []
+		var r: float = rs[j]
+		for i in na + 1:
+			var t := float(i) / na
+			var a := -HALF + 2.0 * HALF * t
+			var edge := smoothstep(0.0, 0.12, minf(t, 1.0 - t))
+			var fade := 0.1 + 0.9 * pow(1.0 - r, 1.6)
+			if r > 0.95:
+				fade = 0.75      # a linha da ponta
+			fade *= 0.3 + 0.7 * edge
+			row.append([Vector3(sin(a), 0, cos(a)) * RANGE * maxf(r, 0.001), fade])
+		pts.append(row)
+	for j in rs.size() - 1:
+		for i in na:
+			var q := [pts[j][i], pts[j][i + 1], pts[j + 1][i + 1], pts[j + 1][i]]
+			for k in [0, 2, 1, 0, 3, 2]:
+				st.set_color(Color(1, 1, 1, q[k][1]))
+				st.add_vertex(q[k][0])
 	return st.commit()
 
 
@@ -218,7 +236,8 @@ func update(dt: float, stealth: bool) -> int:
 	if qs.visible:
 		qs.modulate.a = 0.6 + sus * 0.4
 	var c: Color = FANC.get(state, Color("#ffd23f"))
-	fan_m.albedo_color = Color(c, 0.4 if state == "alert" else 0.26 + sin(G.time * 3.0) * 0.05)
+	# luz do olho no chão: suave, como uma lanterna (mais forte quando ele te vê)
+	fan_m.albedo_color = Color(c.lerp(Color.WHITE, 0.3), 0.32 if state == "alert" else 0.11 + sin(G.time * 3.0) * 0.015)
 	bulb_m.albedo_color = c
 	bulb_m.emission = c
 	fan.global_position = Vector3(pos.x, 0.045, pos.z)

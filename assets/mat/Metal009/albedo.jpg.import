@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dvm1j2smltj2x"
-path="res://.godot/imported/female_elegantsuit01_diffuse.jpg-80b169b9124c9e6de8df65b62da145dd.ctex"
+uid="uid://vnjex3ycnde0"
+path="res://.godot/imported/albedo.jpg-a47dbf200003e71686c74c04f15c4751.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/people/tex/female_elegantsuit01_diffuse.jpg"
-dest_files=["res://.godot/imported/female_elegantsuit01_diffuse.jpg-80b169b9124c9e6de8df65b62da145dd.ctex"]
+source_file="res://assets/mat/Metal009/albedo.jpg"
+dest_files=["res://.godot/imported/albedo.jpg-a47dbf200003e71686c74c04f15c4751.ctex"]
 
 [params]
 

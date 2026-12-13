@@ -179,15 +179,16 @@ func _lambri(c: Vector3, along: Vector3, lam: Material, trim: Material) -> void:
 # ---------------------------------------------------------------- luzes
 func _lights() -> void:
 	moon = DirectionalLight3D.new()
-	moon.light_color = Color("#a9bce8")
+	moon.light_color = Color("#8fa9ec")     # luar azulado (no chão de madeira o tom fraco virava amarelo)
 	moon.light_energy = 2.4
 	moon.shadow_enabled = true
 	moon.shadow_bias = 0.03
 	moon.shadow_normal_bias = 1.0
 	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	moon.directional_shadow_max_distance = 32.0
-	moon.shadow_blur = 1.5
-	moon.light_volumetric_fog_energy = 2.5
+	moon.shadow_blur = 2.5
+	moon.light_volumetric_fog_energy = 0.9
+	moon.light_specular = 0.15     # sem o reflexo estourado no chão de madeira
 	add_child(moon)
 	moon.look_at_from_position(Vector3(22, 10, 1.5), Vector3(0, 0, 0.9))
 
@@ -201,9 +202,10 @@ func _nightlight() -> void:
 	l.position = Vector3(-1.2, 0.55, -6.6)
 	l.light_color = Color("#ffbf73")
 	l.light_energy = 1.6
-	l.omni_range = 8.0
-	l.omni_attenuation = 1.6
-	l.shadow_enabled = true
+	l.omni_range = 5.0
+	l.omni_attenuation = 1.8
+	# sem sombra: rente ao chão ela esticava sombras enormes e deixava manchas amarelas duras no piso
+	l.shadow_enabled = false
 	add_child(l)
 	nightlight = l
 
@@ -218,6 +220,7 @@ func make_lamp(id: String, pos: Vector3, col: Color, energy: float, rng: float, 
 	l.shadow_enabled = true
 	l.shadow_bias = 0.05
 	l.light_volumetric_fog_energy = 0.6
+	l.light_specular = 0.3     # reflexo mais suave no chão envernizado
 	add_child(l)
 	lamps[id] = {"light": l, "bulb": bulb, "glow": glow, "energy": energy, "on": false}
 	set_lamp(id, false)
@@ -229,7 +232,7 @@ func set_lamp(id: String, on: bool, k := 1.0) -> void:
 	(L.light as OmniLight3D).light_energy = L.energy * k if on else 0.0
 	(L.bulb as StandardMaterial3D).emission_energy_multiplier = 3.0 * k if on else 0.05
 	if L.glow:
-		(L.glow as Sprite3D).modulate.a = 0.85 * k if on else 0.0
+		(L.glow as Sprite3D).modulate.a = 0.3 * k if on else 0.0
 	if id == "L3" and switch_t:
 		switch_t.position.y = 1.32 if on else 1.42
 
@@ -365,7 +368,11 @@ func _back_wall() -> void:
 		add(U.sph(0.05, 10, 8), U.metal(Color("#c9a65a"), 0.3), off + Vector3(0, y + 0.16, 0.05), par)
 	add(U.cyl(0.18, 0.22, 0.1, 16), U.plastic(Color.WHITE), Vector3(4.35, 1.35, -6.55))
 	add(U.cyl(0.03, 0.03, 0.45, 8), U.plastic(Color.WHITE), Vector3(4.35, 1.6, -6.55))
-	var shade := U.mat(Color("#ff8fb3"), 0.8)
+	var shade := U.pbr("Fabric019", Color("#efe3cf"), 0.5)
+	shade.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+	shade.emission_enabled = true
+	shade.emission = Color("#ffcf8a")
+	shade.emission_energy_multiplier = 0.35
 	shade.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var cm := U.cyl(0.2, 0.36, 0.4, 18)
 	cm.cap_top = false
@@ -374,8 +381,8 @@ func _back_wall() -> void:
 	sh2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var bulb2 := U.glow(Color("#ffd9a0"), 0.05)
 	add(U.sph(0.1, 12, 10), bulb2, Vector3(4.35, 1.85, -6.55)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var g2 := U.glow_sprite(self, Color("#ffb36b"), 1.6, Vector3(4.35, 1.9, -6.4))
-	make_lamp("L2", Vector3(4.35, 1.95, -6.0), Color("#ffb36b"), 2.6, 10.0, bulb2, g2)
+	var g2 := U.glow_sprite(self, Color("#ffcf96"), 1.2, Vector3(4.35, 1.9, -6.4))
+	make_lamp("L2", Vector3(4.35, 1.95, -6.0), Color("#ffd2a0"), 2.8, 10.0, bulb2, g2)
 	# robozinho de brinquedo
 	var robo := group(Vector3(3.0, 1.3, -6.5))
 	blk(0, 0, 0, 0.36, 0.4, 0.28, U.metal(Color("#8a93a6"), 0.35), robo)
@@ -556,7 +563,7 @@ func _right_wall() -> void:
 	letter_light.position = Vector3(7.6, 1.8, 0.5)
 	add_child(letter_light)
 	# luminária articulada (modelo realista)
-	U.model(self, "desk_lamp_arm_01", Vector3(8.5, dh, -0.25), 1.05, -PI / 2)
+	U.no_shadows(U.model(self, "desk_lamp_arm_01", Vector3(8.5, dh, -0.25), 1.05, -PI / 2))
 	var bulb1 := U.glow(Color("#fff0b0"), 3.0)
 	add(U.sph(0.05, 12, 10), bulb1, Vector3(8.2, dh + 0.62, -0.2)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var g1 := U.glow_sprite(self, Color("#ffd27a"), 1.4, Vector3(8.2, dh + 0.55, -0.2))

@@ -34,8 +34,11 @@ var walk_speed := 1.5
 var mom_pos := MOM_HOME
 var mom_yaw := PI / 2
 var mom_anim := "Idle_Lantern"
-var shake := 0.0
 var lights_k := 0.0
+var gather := 0.0          # 0..1 sombrinhas se juntando
+var dispel := 0.0          # 0..1 a sombra grande sumindo na luz
+var lantern_boost := 0.0
+var big_shadow: Node3D
 
 
 func build(m: Node) -> void:
@@ -165,7 +168,7 @@ func _furniture() -> void:
 func _corridor() -> void:
 	# caixa de luz no fundo do corredor do porão
 	var box := Node3D.new()
-	box.position = FUSE + Vector3(0, 1.6, -0.62)
+	box.position = FUSE + Vector3(0, 2.3, -0.62)
 	add_child(box)
 	U.add(box, U.rbox(0.9, 1.1, 0.22), U.metal(Color("#9aa0a6"), 0.45), Vector3.ZERO)
 	U.add(box, U.rbox(0.75, 0.9, 0.04), U.mat(Color("#2a2d31"), 0.6), Vector3(0, 0, 0.12))
@@ -188,28 +191,38 @@ func _corridor() -> void:
 		add_child(s)
 		s.setup(0.42, false)
 		s.position = p
-		shadows.append({"n": s, "home": p, "gone": 0.0})
+		shadows.append({"n": s, "home": p})
+	big_shadow = Sombra.new()
+	add_child(big_shadow)
+	big_shadow.setup(1.5, false)
+	big_shadow.visible = false
 
 
 func _lights() -> void:
-	for p in [Vector3(OX - 0.5, H - 1.4, 0.6), Vector3(OX + 4.0, H - 0.4, -2.0), Vector3((CORR_X0 + CORR_X1) / 2, H - 0.4, -10.0)]:
+	# luz a 0,9 do teto (bem perto do teto, a sombra desenhava uma mancha torta lá em cima)
+	for p in [Vector3(OX - 0.5, H - 1.4, 0.6), Vector3(OX + 4.0, H - 0.9, -2.0), Vector3((CORR_X0 + CORR_X1) / 2, H - 0.9, -10.0)]:
 		var l := OmniLight3D.new()
 		l.position = p
 		l.light_color = Color("#ffd6a0")
 		l.light_energy = 0.0
 		l.omni_range = 11.0
 		l.omni_attenuation = 1.3
-		l.shadow_enabled = true
+		l.shadow_enabled = house_lights.size() > 0     # a do lustre sem sombra (senão pinta o teto)
 		add_child(l)
 		house_lights.append(l)
 		var bm := U.glow(Color("#fff1d6"), 0.0)
-		var b := U.add(self, U.sph(0.12, 12, 10), bm, p + Vector3(0, 0.25, 0))
-		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var b: MeshInstance3D
+		if house_lights.size() == 1:
+			b = U.add(self, U.sph(0.12, 12, 10), bm, p + Vector3(0, 0.25, 0), false)
+		else:
+			# plafon redondo colado no teto
+			b = U.add(self, U.sph(0.34, 20, 10), bm, Vector3(p.x, H - 0.02, p.z), false)
+			b.scale = Vector3(1, 0.28, 1)
 		bulbs.append(bm)
 	# luzinha fria da lua entrando pela janela da sala
 	var moon := SpotLight3D.new()
 	moon.light_color = Color("#9fb4e8")
-	moon.light_energy = 6.0
+	moon.light_energy = 2.5
 	moon.spot_range = 14.0
 	moon.spot_angle = 38.0
 	moon.shadow_enabled = true
@@ -240,7 +253,7 @@ func _mom() -> void:
 	lantern_light.light_energy = 2.2
 	lantern_light.omni_range = 7.5
 	lantern_light.omni_attenuation = 1.4
-	lantern_light.shadow_enabled = true
+	lantern_light.shadow_enabled = false      # sombra da lanterna fazia recortes serrilhados nas paredes
 	lantern.add_child(lantern_light)
 	var flame := U.add(lantern, U.sph(0.04, 8, 6), U.glow(Color("#ffcf7a"), 6.0), Vector3(0, -0.2, 0.05))
 	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -259,12 +272,12 @@ func enter() -> void:
 	main.cam_box = Rect2(SALA.position.x + 0.4, SALA.position.y + 0.4, SALA.size.x - 0.8, SALA.size.y - 0.8)
 	main.cam_center = Vector3(OX, 0, 0)
 	main.snap_camera()
-	main.dark_room(0.45)
+	main.set_mood("casa_escura")
 	main.ui.set_obj("Fale com a mamãe")
-	main.marker_pts = [MOM_HOME + Vector3(0, 2.9, 0)]
+	main.marker_pts = [MOM_HOME + Vector3(0, 3.4, 0)]
 	Sfx.music("calm")
-	main.after(0.8, func(): main.say("{n}", "A casa toda está escura... Mamãe?", 2.6))
-	main.after(3.6, func(): main.say("Mamãe", "{n}? Tô aqui na sala, filho. Vem cá." if G.hero.gender == "Menino" else "{n}? Tô aqui na sala, filha. Vem cá.", 3.0))
+	main.after(0.8, func(): main.say("{n}", "A casa toda está escura... Mãe?", 2.6))
+	main.after(3.6, func(): main.say("Mamãe", "Estou aqui na sala, %s. Pode vir com calma." % ("filho" if G.hero.gender == "Menino" else "filha"), 3.0))
 
 
 func can_talk() -> bool:
@@ -278,38 +291,45 @@ func talk() -> void:
 	main.ui.set_obj("")
 	_face_each_other()
 	mom.play("Idle_Talking")
-	var filho := "filho" if G.hero.gender == "Menino" else "filha"
 	var M := "Mamãe"
-	main.say(M, "A luz da casa inteira caiu. Ouvi um barulhão no seu quarto... você está bem?", 3.6)
-	main.say("{n}", "Mãe, eu enfrentei a Sombra! Com braços mecânicos e tudo! Ela agora mora no armário.", 3.8)
-	main.say(M, "Uau. Que orgulho de você, %s." % filho, 2.6)
-	main.say(M, "Quer saber um segredo? Desde pequena eu morro de medo do corredor do porão.", 3.8)
-	main.say(M, "E a caixa de luz fica lá no fundo, bem no escuro.", 3.0)
-	main.say("{n}", "Eu vou com você! Eu ataco o escuro com os meus braços!", 3.2)
-	main.say(M, "Obrigada, meu amor. Mas dessa vez quem vai sou eu. Sozinha.", 3.4)
-	main.say(M, "Você enfrentou o seu medo hoje. Agora é a minha vez de enfrentar o meu.", 3.6)
-	main.say(M, "Fica aqui e me espera, tá? Eu já volto.", 2.6, func():
+	main.say(M, "Eu ouvi tudo pelo rádio da mochila. Você enfrentou a Sombra!", 3.4)
+	main.say("{n}", "Pelo rádio?! Então... a Mestra M. é VOCÊ?!", 3.0)
+	main.say(M, "Sou eu. M de Mamãe. E de Mestra.", 3.0)
+	main.say(M, "Eu sou engenheira. Construí os braços mecânicos no meu laboratório, lá no porão.", 4.0)
+	main.say(M, "Mandei a carta porque eu sabia que você estava pronto. E você estava.", 3.6)
+	main.say("{n}", "Mas a luz caiu... e umas sombras fugiram do meu quarto para o corredor do porão!", 3.8)
+	main.say(M, "Quando eu tinha a sua idade, aquele corredor era o meu maior medo.", 3.6)
+	main.say(M, "Eu estudei, treinei e voltei lá todos os dias. Hoje o porão é o meu lugar favorito.", 4.2)
+	main.say(M, "Fique aqui e observe com atenção. Isso também é uma lição.", 3.4, func():
 		mom.play("Walk")
-		_walk([Vector3(OX - 4.8, 0, -3.6), Vector3(OX - 4.8, 0, -8.0)], 1.35, _scared_stop))
-	main.cam_focus = mom
+		main.cam_focus = mom
+		_walk([Vector3(OX - 4.8, 0, -3.6), Vector3(OX - 4.8, 0, -7.4)], 2.0, _face_shadows))
 
 
-func _scared_stop() -> void:
-	# no meio do corredor ela para... o medo aperta
-	mom.play("Idle_Lantern", 0.4)
-	shake = 1.0
-	Sfx.play("spider", 0.7)
-	main.say("Mamãe", "Ai... tá muito escuro aqui. Meu coração tá disparado.", 3.0)
-	main.say("Mamãe", "Respira... um... dois... três.", 3.0, func():
-		shake = 0.0
-		lantern_light.light_energy = 3.2)
-	main.say("Mamãe", "Ter medo tudo bem. Eu só não vou deixar o medo mandar em mim.", 3.6, func():
+## No meio do corredor as sombrinhas se juntam numa sombra grande. Ela não recua.
+func _face_shadows() -> void:
+	mom_yaw = PI
+	mom.play("Idle_Torch", 0.4)
+	gather = 0.001
+	Sfx.play("giggle")
+	main.shake = 0.3
+	main.say("Sombra", "Volte! Aqui é escuro! Aqui moram os medos!", 3.0)
+	main.say("Mamãe", "Eu sei. Eu conheço cada canto deste corredor.", 3.0)
+	main.say("Mamãe", "Vocês são feitas de medo. O medo pode até falar comigo, mas quem decide sou eu.", 4.4, func():
+		mom.play("Spell_Simple_Idle", 0.3)
+		lantern_boost = 1.0
+		Sfx.play("magic")
+		main.flash(Color("#ffe6b0"), 0.35)
+		dispel = 0.001)
+	main.say("Mamãe", "Podem ir. Aqui não é lugar de medo. É lugar de aprender.", 3.4, func():
 		mom.play("Walk")
-		_walk([Vector3(OX - 4.8, 0, -13.2)], 1.5, _fix_power))
+		_walk([Vector3(OX - 4.8, 0, -13.0)], 2.2, _fix_power))
 
 
 func _fix_power() -> void:
+	mom_yaw = PI
 	mom.play("Interact", 0.3)
+	main.say("Mamãe", "Disjuntor desarmado. Dois segundos.", 2.2)
 	main.after(1.0, func():
 		Sfx.play("door")
 		lever.rotation.x = -1.1
@@ -318,27 +338,31 @@ func _fix_power() -> void:
 	main.after(1.6, func():
 		lights_k = 0.001
 		Sfx.play("win")
-		main.flash(Color("#fff3d6"), 0.5)
-		main.dark_room(1.1)
-		mom.play("Yes", 0.3)
-		main.say("Mamãe", "CONSEGUI! A luz voltou!", 2.4))
-	main.after(4.4, func():
+		main.flash(Color("#fff3d6"), 0.4)
+		main.set_mood("casa_acesa")
+		mom.play("Idle_FoldArms", 0.3))
+	main.after(4.0, func():
 		mom.play("Walk")
-		_walk([Vector3(OX - 4.8, 0, -3.6), main.player.global_position + Vector3(-1.6, 0, -0.4)], 1.6, _back))
+		_walk([Vector3(OX - 4.8, 0, -3.6), main.player.global_position + Vector3(-1.9, 0, -0.5)], 2.2, _back))
 
 
 func _back() -> void:
 	main.cam_focus = null
 	_face_each_other()
 	mom.play("Idle_Talking", 0.4)
-	main.say("Mamãe", "Viu? Eu tive medo o caminho inteiro. Mas fui mesmo assim.", 3.4)
-	main.say("{n}", "Mãe, você foi muito corajosa! E sozinha!", 2.8)
-	main.say("Mamãe", "Coragem não é não ter medo. É sentir o medo e ir mesmo assim.", 3.8)
-	main.say("{n}", "Quando eu crescer, quero ser corajoso igual a você." if G.hero.gender == "Menino" else "Quando eu crescer, quero ser corajosa igual a você.", 3.2)
-	main.say("Mamãe", "E eu quero ser corajosa igual a você. Agora, cama!", 3.0, func():
-		mom.play("Idle_FoldArms", 0.4)
-		done = true
-		main.finish_phase())
+	var M := "Mamãe"
+	main.say("{n}", "Mãe, você nem tremeu! Como você faz isso?", 3.0)
+	main.say(M, "Eu sinto medo também. A diferença é que eu aprendi a pensar com calma: respirar, olhar e agir.", 4.6)
+	main.say(M, "Coragem não é não ter medo. É sentir o medo e agir mesmo assim.", 3.8)
+	main.say("{n}", "Você é incrível! Me ensina?", 2.4)
+	main.say(M, "É para isso que eu estou aqui. Vem comigo para o laboratório: tenho três poderes novos para os seus braços.", 4.6, func():
+		mom.play("Walk")
+		main.cam_focus = mom
+		_walk([Vector3(OX - 4.8, 0, -3.6), Vector3(OX - 4.8, 0, -13.0)], 2.4, func(): pass)
+		main.after(2.2, func():
+			main.ui.flash(Color.BLACK, 1.0)
+			done = true
+			main.start_bonus()))
 
 
 func _face_each_other() -> void:
@@ -379,25 +403,37 @@ func update(dt: float) -> void:
 	mom.rotation.y = G.lerp_ang(mom.rotation.y, mom_yaw, minf(1.0, dt * 8.0))
 	mom.head_turn = 0.0
 	mom.tick(dt)
-	# a lanterna treme um pouquinho (e mais quando ela está com medo)
-	var fl := 0.92 + sin(G.time * 23.0) * 0.04 + sin(G.time * 7.3) * 0.04 - shake * randf() * 0.35
-	lantern_light.light_energy = (2.6 if shake <= 0.0 else 1.8) * fl
-	# sombrinhas fogem da luz da lanterna
+	# a lanterna da Mestra: firme (e brilha forte quando ela enfrenta as sombras)
+	lantern_boost = maxf(0.0, lantern_boost - dt * 0.4)
+	var fl := 0.95 + sin(G.time * 23.0) * 0.025 + sin(G.time * 7.3) * 0.025
+	lantern_light.light_energy = (2.8 + lantern_boost * 9.0) * fl
+	lantern_light.omni_range = 7.5 + lantern_boost * 5.0
+	# sombrinhas do corredor: se juntam numa sombra grande e somem com a luz dela
+	var meet := Vector3(OX - 4.8, 2.3, -10.8)
+	if gather > 0.0:
+		gather = minf(1.0, gather + dt * 0.7)
+	if dispel > 0.0:
+		dispel = minf(1.0, dispel + dt * 0.9)
 	for s in shadows:
 		var n: Node3D = s.n
-		var dl := n.global_position.distance_to(mom.global_position + Vector3(0, 1.2, 0))
-		if dl < 3.2 and talked:
-			s.gone = minf(1.0, s.gone + dt * 1.2)
 		var home: Vector3 = s.home
-		n.position = home + Vector3(sin(G.time * 1.3 + home.z) * 0.15, sin(G.time * 2.0 + home.x) * 0.1, 0) + Vector3(0, s.gone * 2.5, -s.gone * 1.5)
-		n.scale = Vector3.ONE * maxf(0.01, 1.0 - s.gone)
-		n.visible = s.gone < 0.99
+		var wob := Vector3(sin(G.time * 1.3 + home.z) * 0.15, sin(G.time * 2.0 + home.x) * 0.1, 0)
+		n.position = home.lerp(meet, ease(gather, -1.6)) + wob
+		n.scale = Vector3.ONE * maxf(0.01, 1.0 - gather * 0.7)
+		n.visible = gather < 0.98 and lights_k <= 0.0
 		n.animate_wisps(3.0)
+	big_shadow.visible = gather > 0.5 and dispel < 0.99 and lights_k <= 0.0
+	if big_shadow.visible:
+		var bs := clampf((gather - 0.5) * 2.0, 0.0, 1.0) * (1.0 - ease(dispel, 0.6))
+		big_shadow.scale = Vector3.ONE * maxf(0.01, bs) * (1.0 + sin(G.time * 3.0) * 0.04)
+		big_shadow.position = meet + Vector3(0, sin(G.time * 1.7) * 0.15 + dispel * 1.5, 0)
+		big_shadow.animate_wisps(4.0)
+		if dispel > 0.0 and randf() < 0.4:
+			main.burst(big_shadow.global_position + Vector3(randf_range(-1, 1), randf_range(-1, 1), 0), Color("#2b0f55"), 2, 2.5)
 	# luzes da casa acendendo
 	if lights_k > 0.0:
 		lights_k = minf(1.0, lights_k + dt * 1.5)
 		for i in house_lights.size():
 			house_lights[i].light_energy = 2.4 * lights_k * (1.0 if randf() > 0.06 or lights_k >= 1.0 else 0.3)
-			bulbs[i].emission_energy_multiplier = 4.0 * lights_k
-		for s in shadows:
-			s.gone = 1.0
+			bulbs[i].emission_energy_multiplier = (4.0 if i == 0 else 1.6) * lights_k
+		gather = 1.0

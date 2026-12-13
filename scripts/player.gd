@@ -4,10 +4,11 @@ extends CharacterBody3D
 
 const MechArm := preload("res://scripts/mech_arm.gd")
 
-const PR := 0.35
-const PH := 1.85
+const PR := 0.4
+const PH := 2.15
 const HANG_L := 1.5
-const HANG_DROP := 1.45
+const HANG_DROP := 1.7
+const HS := 1.19          # tamanho do herói em relação ao desenho antigo (braços acompanham)
 const GRAV := 22.0
 
 var body: Node3D
@@ -41,6 +42,18 @@ var step_ph := 0
 var invuln := 0.0
 var move_in := Vector2.ZERO   # vem do teclado/joystick (x = direita, y = frente)
 var cam_yaw := 0.0
+
+# poderes novos dos braços (aprendidos no laboratório da Mestra)
+var dash_t := 0.0
+var dash_dir := Vector3.ZERO
+var dash_air := false
+var light_t := 0.0
+var shield_t := 0.0
+var pw_cd := {"dash": 0.0, "luz": 0.0, "escudo": 0.0}
+var beam: SpotLight3D
+var beam_mesh: MeshInstance3D
+var shield_mesh: MeshInstance3D
+var shield_mat: ShaderMaterial
 
 # animação procedural
 var RG := {"walk": 0.0, "t": 0.0, "land": 0.0, "atk": 0.0, "atk_side": 1, "hurt": 0.0, "prev_yaw": PI, "roll": 0.0, "idle": 0.0}
@@ -87,6 +100,148 @@ func _build_model() -> void:
 	shadow_blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	shadow_blob.top_level = true
 	add_child(shadow_blob)
+	_power_fx()
+
+
+## Efeitos dos poderes: facho da lanterna (sai da garra do braço) e bolha do escudo.
+func _power_fx() -> void:
+	beam = SpotLight3D.new()
+	beam.light_color = Color("#e8f6ff")
+	beam.light_energy = 0.0
+	beam.spot_range = 13.0
+	beam.spot_angle = 20.0
+	beam.spot_attenuation = 0.8
+	beam.spot_angle_attenuation = 0.75   # borda do círculo de luz mais suave
+	beam.light_specular = 0.3
+	beam.shadow_enabled = true
+	beam.light_volumetric_fog_energy = 0.7
+	beam.top_level = true
+	add_child(beam)
+	beam_mesh = MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.06
+	cm.bottom_radius = 2.4
+	cm.height = 8.0
+	cm.cap_top = false
+	cm.cap_bottom = false
+	cm.radial_segments = 24
+	beam_mesh.mesh = cm
+	var bm := StandardMaterial3D.new()
+	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	bm.disable_fog = true
+	bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	bm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	bm.albedo_texture = U.tex("glow")
+	bm.albedo_color = Color(0.55, 0.75, 0.9, 0.16)
+	beam_mesh.material_override = bm
+	beam_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beam_mesh.visible = false
+	beam_mesh.top_level = true
+	add_child(beam_mesh)
+	shield_mesh = MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 1.55
+	sm.height = 3.1
+	shield_mesh.mesh = sm
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled;
+uniform float k = 1.0;
+void fragment() {
+	float f = pow(1.0 - abs(dot(NORMAL, VIEW)), 2.2);
+	float lines = smoothstep(0.92, 1.0, abs(sin((UV.y * 40.0) - TIME * 3.0)));
+	ALBEDO = vec3(0.35, 0.85, 1.0) * (f * 1.6 + lines * 0.25 + 0.05) * k;
+}"""
+	shield_mat = ShaderMaterial.new()
+	shield_mat.shader = sh
+	shield_mesh.material_override = shield_mat
+	shield_mesh.position.y = 1.15
+	shield_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shield_mesh.visible = false
+	add_child(shield_mesh)
+
+
+## Usa o poder escolhido (Impulso, Lanterna ou Escudo).
+func use_power() -> void:
+	var p: String = G.power
+	if p == "" or not G.can_act() or hang != null or zip != null or climb != null:
+		return
+	if pw_cd[p] > 0.0:
+		Sfx.play("block")
+		return
+	match p:
+		"dash":
+			if not on_ground and dash_air:
+				return
+			var m := input_dir()
+			var d := Vector3(m.x, 0, m.y) if m.length() > 0.2 else Vector3(sin(yaw), 0, cos(yaw))
+			dash_dir = d.normalized()
+			dash_t = 0.26
+			pw_cd.dash = 0.6
+			dash_air = not on_ground
+			yaw = atan2(dash_dir.x, dash_dir.z)
+			body.rotation.y = yaw
+			Sfx.play("whoosh", 0.7)
+			G.main.burst(global_position + Vector3(0, 1.0, 0), Color("#7fe3ff"), 10, 3.0)
+		"luz":
+			light_t = 4.0
+			pw_cd.luz = 5.0
+			Sfx.play("magic")
+		"escudo":
+			shield_t = 2.6
+			pw_cd.escudo = 4.0
+			Sfx.tone(300, 900, 0.25, "tri", 0.08)
+	G.main.on_power(p)
+
+
+func power_frac(p: String) -> float:
+	var full: float = {"dash": 0.6, "luz": 5.0, "escudo": 4.0}.get(p, 1.0)
+	return 1.0 - clampf(pw_cd.get(p, 0.0) / full, 0.0, 1.0)
+
+
+func _update_powers(dt: float) -> void:
+	for k in pw_cd:
+		pw_cd[k] = maxf(0.0, pw_cd[k] - dt)
+	# lanterna: o braço estica para a frente e a luz sai da garra
+	light_t = maxf(0.0, light_t - dt)
+	var lk := clampf(light_t / 0.4, 0.0, 1.0)
+	beam.visible = light_t > 0.0
+	beam_mesh.visible = light_t > 0.0
+	if light_t > 0.0:
+		var fwd := Vector3(sin(yaw), -0.1, cos(yaw)).normalized()
+		arm1.reach = global_position + Vector3(0, 1.9, 0) + fwd * 1.6
+		var src: Vector3 = arm1.claw_world() + fwd * 0.15
+		beam.global_position = src
+		beam.look_at(src + fwd, Vector3.UP)
+		beam.light_energy = 5.5 * lk * (0.96 + sin(G.time * 31.0) * 0.04)
+		beam_mesh.global_position = src + fwd * 4.0
+		beam_mesh.look_at(src + fwd * 9.0, Vector3.UP)
+		beam_mesh.rotate_object_local(Vector3.RIGHT, PI / 2)
+		(beam_mesh.material_override as StandardMaterial3D).albedo_color.a = 0.16 * lk
+	elif arm1.reach != null:
+		arm1.reach = null
+	# escudo
+	shield_t = maxf(0.0, shield_t - dt)
+	shield_mesh.visible = shield_t > 0.0
+	if shield_t > 0.0:
+		var sk := clampf(shield_t / 0.4, 0.0, 1.0)
+		shield_mat.set_shader_parameter("k", sk * (0.85 + sin(G.time * 12.0) * 0.15))
+		shield_mesh.scale = Vector3.ONE * (0.9 + 0.1 * sk)
+
+
+## A luz da lanterna está acertando este ponto?
+func lit(p: Vector3, max_d := 12.0, cos_a := 0.93) -> bool:
+	if light_t <= 0.0:
+		return false
+	var src := beam.global_position
+	var d := p - src
+	var dl := d.length()
+	if dl > max_d or dl < 0.01:
+		return false
+	var fwd := Vector3(sin(yaw), -0.1, cos(yaw)).normalized()
+	return d.normalized().dot(fwd) > cos_a
 
 
 ## Cria (ou recria) a pessoa de acordo com o gênero escolhido.
@@ -124,6 +279,7 @@ func _make_human() -> void:
 func _mk_arm(s: int, t: int, role: String, tint: Color) -> Node3D:
 	var a: Node3D = MechArm.new()
 	body.add_child(a)
+	a.scale = Vector3.ONE * HS
 	a.setup(s, t, role, tint)
 	a.visible = false
 	return a
@@ -172,6 +328,7 @@ func step(dt: float) -> void:
 		_update_hang(dt)
 	else:
 		_update_walk(dt)
+	_update_powers(dt)
 	_animate(dt)
 	_update_shadow()
 	for a in [arm1, arm2, armh, armg]:
@@ -218,6 +375,12 @@ func _update_walk(dt: float) -> void:
 	var pre_vy := vy
 	vy -= GRAV * dt
 	velocity = Vector3(m.x * sp, vy, m.y * sp) + knock + Vector3(mom.x, 0, mom.z)
+	if dash_t > 0.0:
+		# Impulso: o braço empurra o herói para a frente, rápido e reto
+		dash_t -= dt
+		vy = 0.0
+		velocity = dash_dir * 16.0
+		G.main.dash_tick(global_position, dash_dir)
 	knock *= maxf(0.0, 1.0 - dt * 6.0)
 	mom *= maxf(0.0, 1.0 - dt * (12.0 if on_ground else 0.35))
 	move_and_slide()
@@ -240,6 +403,7 @@ func _update_walk(dt: float) -> void:
 			if vy <= 0.0:
 				on_ground = true
 				jumps = 0
+				dash_air = false
 				coyote = 0.12
 	else:
 		if on_ground:
@@ -293,10 +457,10 @@ func _try_ledge(mx: float, mz: float) -> void:
 		return
 	var p := global_position
 	for c in G.boxes:
-		if c.get("off", false) or c.has("bouncy"):
+		if c.get("off", false) or c.has("bouncy") or c.get("noclimb", false):
 			continue
 		var rel: float = c.top - p.y
-		if rel < 0.4 or rel > 1.95:
+		if rel < 0.4 or rel > 2.3:
 			continue
 		var cx := clampf(p.x, c.x0, c.x1)
 		var cz := clampf(p.z, c.z0, c.z1)
@@ -315,12 +479,12 @@ func _try_ledge(mx: float, mz: float) -> void:
 		for q in G.boxes:
 			if q == c or q.get("off", false):
 				continue
-			if tx > q.x0 - 0.2 and tx < q.x1 + 0.2 and tz > q.z0 - 0.2 and tz < q.z1 + 0.2 and q.bot < c.top + 1.7 and q.top > c.top + 0.05:
+			if tx > q.x0 - 0.2 and tx < q.x1 + 0.2 and tz > q.z0 - 0.2 and tz < q.z1 + 0.2 and q.bot < c.top + 2.0 and q.top > c.top + 0.05:
 				room = false
 				break
-		if not room or c.top + 1.5 > G.WH:
+		if not room or c.top + 1.8 > G.WH:
 			continue
-		var hang_p := Vector3(cx - nx * 0.42, c.top - 1.62, cz - nz * 0.42)
+		var hang_p := Vector3(cx - nx * 0.48, c.top - 1.62 * HS, cz - nz * 0.48)
 		climb = {"t": 0.0, "from": p, "hang": hang_p, "to": Vector3(tx, c.top + 0.02, tz)}
 		vy = 0.0
 		mom = Vector3.ZERO
@@ -411,7 +575,7 @@ func start_hang(r: Dictionary, vx: float, vz: float) -> void:
 	armh.reach = rp
 	Sfx.tone(900, 1400, 0.08, "sq", 0.04)
 	G.main.burst(rp, Color("#ffd23f"), 6, 1.5)
-	G.main.once_say("hangTip", "Dica", "Pendurado! Use o direcional para balançar. Pular solta e voa longe. Usar pula para outro gancho perto.", 5.0)
+	G.main.once_say("hangTip", "Mestra M.", "Pendurado! Use o direcional para balançar. Pular solta e voa longe. Usar pula para outro gancho perto.", 5.0)
 
 
 func release_hang(jump: bool) -> void:
@@ -529,6 +693,9 @@ func reset_moves() -> void:
 	mom = Vector3.ZERO
 	armh.reach = null
 	vy = 0.0
+	dash_t = 0.0
+	light_t = 0.0
+	shield_t = 0.0
 
 
 # ---------------------------------------------------------------- animação do corpo (captura de movimento)
@@ -565,6 +732,8 @@ func _animate(dt: float) -> void:
 			h.play("Jump_Start", 0.1, 1.2)
 		else:
 			h.play("Jump", 0.25)
+	elif dash_t > 0.0:
+		h.play("Sprint", 0.06, 1.8)
 	elif RG.land > 0.55 and spd < 0.3:
 		h.play("Jump_Land", 0.08, 1.4)
 	elif RG.atk > 0.3 and spd < 0.4:

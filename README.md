@@ -2,8 +2,8 @@
 
 Um jogo de **Tomtom e Henrique**, feito no [Godot 4](https://godotengine.org).
 
-Um adolescente recebe uma carta misteriosa e um pacote com uma mochila de braços mecânicos.
-Naquela noite, os medos dele ganham vida. **Fase 1: O Quarto.**
+Uma criança recebe uma carta da misteriosa **Mestra M.** e um pacote com uma mochila de braços mecânicos.
+Naquela noite, os medos ganham vida, e a Mestra ajuda pelo rádio da mochila. **Fase 1: O Quarto.**
 
 ## Como jogar no computador
 
@@ -34,6 +34,8 @@ Esse link abre no celular e dá para mandar no WhatsApp. Funciona melhor com o c
 | Braço mecânico (atacar, lançar) | Clique ou J | X ou RB | Braço, ou um toque na tela |
 | Usar, pegar, gancho | E | Y | Usar |
 | Agachar (andar escondido) | Shift (segurar) ou C | LB ou B | Agachar |
+| Usar o poder (Impulso, Lanterna, Escudo) | Q | Gatilho direito | Poder |
+| Trocar de poder | Tab ou R | Gatilho esquerdo | Trocar |
 | Girar a câmera | Arrastar o mouse | Analógico direito | Arrastar o dedo |
 | Oficina do Braço | O | Back | Botão Oficina |
 | Gráficos Alto / Médio / Leve | G | | Botão Gráficos |
@@ -48,8 +50,13 @@ Se o jogo ficar lento, troque os gráficos para **Médio** ou **Leve**.
 - **Nível 3, A Sombra Debaixo da Cama:** o chefe. Acenda as luzes para deixar a Sombra tonta, fuja do pisão e enfrente o Trovãozinho.
 - **Oficina do Braço:** pulo duplo, segundo braço, gancho, pegador (pegar e lançar brinquedos), coração extra e ímã de moedas.
 - Moedas, XP e nível do herói; pendurar e balançar numa trilha de 10 ganchos; escalar beiradas; quicar na cama e no pufe.
-- **Depois do quarto, A Mamãe e o Corredor:** a luz da casa caiu. A mamãe conta que tem medo do corredor do porão desde pequena,
-  e vai sozinha até a caixa de luz, enfrentando o próprio medo. Coragem é sentir medo e ir mesmo assim.
+- **A Mestra:** depois do quarto, a gente descobre que a Mestra M. é a mamãe, engenheira e inventora dos braços.
+  A luz da casa caiu e as sombras foram para o corredor do porão, o lugar que era o maior medo dela quando criança.
+  Ela vai sozinha, encara as sombras com calma e religa a luz. Coragem é sentir medo e agir mesmo assim.
+- **Fase bônus, O Laboratório da Mestra:** no porão, a mamãe ensina três poderes novos, cada um com uma lição:
+  **Impulso** (atravessar o fosso de espuma e derrubar a parede de caixas), **Lanterna** (iluminar os sensores da sala escura)
+  e **Escudo** (devolver as bolinhas dos canhões de espuma). No fim, treino contra o **Robô R-0**.
+  Na parede fica o **Mural das Mestras**, com mulheres incríveis da ciência, da medicina e do esporte.
 
 ## Onde fica cada coisa (para mexer no jogo)
 
@@ -60,6 +67,7 @@ Se o jogo ficar lento, troque os gráficos para **Médio** ou **Leve**.
 | `scripts/player.gd` | O herói: controles, animação, pulo, escalar, gancho |
 | `scripts/human.gd` | As pessoas realistas (herói e mamãe): pele, cabelo, roupa, animações |
 | `scripts/casa.gd` | A sala e o corredor da casa, e a cena da mamãe |
+| `scripts/lab.gd` | A fase bônus: o laboratório da Mestra, os poderes novos e o Robô R-0 |
 | `scripts/mech_arm.gd` | Os braços mecânicos |
 | `scripts/olhudo.gd`, `aranha.gd`, `sombra.gd`, `trovao.gd` | Os medos (inimigos) |
 | `scripts/ui.gd` | Telas, botões, falas e os controles de toque |
@@ -74,10 +82,11 @@ Nada foi copiado de outros jogos. Os gráficos realistas usam materiais livres (
   A ferramenta que monta os personagens fica em `tools/mhbuild/`.
 - **Animações:** Universal Animation Library 1 e 2 de [Quaternius](https://quaternius.com) (CC0), em `assets/anim/`.
 - **Móveis e objetos:** [Poly Haven](https://polyhaven.com) (CC0), em `assets/models/`.
-- **Texturas de chão, parede, madeira e tecido:** [ambientCG](https://ambientcg.com) (CC0), em `assets/mat/`.
+- **Texturas de chão, parede, madeira, tecido, concreto e metal:** [ambientCG](https://ambientcg.com) (CC0), em `assets/mat/`.
 - Fonte Baloo 2 (licença livre OFL, em `assets/fonts`).
 
 ## Teste automático
 
-O arquivo `tests/teste_automatico.tscn` joga a fase inteira sozinho e diz se algo quebrou.
+O arquivo `tests/teste_automatico.tscn` joga a fase inteira sozinho (com a fase bônus) e diz se algo quebrou.
+O `tests/teste_lab.tscn` testa só a fase bônus, bem mais rápido.
 O GitHub roda esse teste a cada mudança. Para rodar no seu computador, abra essa cena no Godot e aperte **F6**.
