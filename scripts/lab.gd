@@ -89,8 +89,8 @@ func _materials() -> void:
 	metal_m = U.pbr("Metal009", Color(0.92, 0.94, 0.97), 1.2)
 	metal_m.metallic = 0.9
 	metal_m.roughness = 0.42
-	dark_metal = U.pbr("Metal009", Color(0.32, 0.34, 0.38), 1.2)
-	dark_metal.metallic = 0.85
+	dark_metal = U.pbr("Metal009", Color(0.36, 0.38, 0.42), 1.2)
+	dark_metal.metallic = 0.6      # metal pintado: com 0.85 ficava preto no site (sem reflexo de verdade)
 	dark_metal.roughness = 0.5
 	plate_m = U.pbr("DiamondPlate003", Color(0.85, 0.87, 0.9), 1.4, 1.0, true)
 	plate_m.metallic = 0.8

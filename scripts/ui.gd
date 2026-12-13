@@ -648,6 +648,8 @@ func _menu() -> void:
 	v.add_child(L("FASE 1", 22, CYAN, true))
 	v.add_child(L("O Quarto", 48, YEL, true, 12))
 	v.add_child(L("Um jogo de Tomtom e Henrique", 18, Color("#d8d0ff")))
+	# versão: para saber se o site já carregou a atualização nova (o navegador às vezes guarda a antiga)
+	v.add_child(L("Versão " + G.VERSAO, 13, Color("#9a92c8")))
 	v.add_child(L("Nome do herói", 20, Color.WHITE, true))
 	name_edit = LineEdit.new()
 	name_edit.placeholder_text = "Tomtom"
