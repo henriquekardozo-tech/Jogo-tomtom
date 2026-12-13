@@ -369,7 +369,7 @@ func set_mood(m: String) -> void:
 			expo = 1.4
 		"apagao":          # sem pilhas: só a lua e a luz de tomada
 			amb = Color("#55618c")
-			amb_k = 1.05
+			amb_k = 1.3
 			moon = 2.0
 			night = 1.2
 			expo = 1.6

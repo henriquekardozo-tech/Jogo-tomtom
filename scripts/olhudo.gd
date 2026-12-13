@@ -103,25 +103,27 @@ func setup(pts: Array, c: Color) -> void:
 
 
 func _fan_mesh() -> ArrayMesh:
-	## mancha de luz suave: forte perto do olho, some devagar na ponta e nas bordas
+	## luz do olho no chão: forte perto do Olhudo e sumindo com a distância,
+	## com uma linha fina na ponta para mostrar até onde ele enxerga
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var na := 28
-	var nr := 6
+	var rs := [0.0, 0.12, 0.25, 0.4, 0.55, 0.7, 0.85, 0.95, 0.955, 1.0]
 	var pts := []
-	for j in nr + 1:
+	for j in rs.size():
 		var row := []
-		var r := float(j) / nr
+		var r: float = rs[j]
 		for i in na + 1:
 			var t := float(i) / na
 			var a := -HALF + 2.0 * HALF * t
-			var edge := smoothstep(0.0, 0.16, minf(t, 1.0 - t))
-			var fade := (1.0 - 0.8 * r * r) * (0.35 + 0.65 * edge)
-			if j == nr:
-				fade *= 0.35
+			var edge := smoothstep(0.0, 0.12, minf(t, 1.0 - t))
+			var fade := 0.1 + 0.9 * pow(1.0 - r, 1.6)
+			if r > 0.95:
+				fade = 0.75      # a linha da ponta
+			fade *= 0.3 + 0.7 * edge
 			row.append([Vector3(sin(a), 0, cos(a)) * RANGE * maxf(r, 0.001), fade])
 		pts.append(row)
-	for j in nr:
+	for j in rs.size() - 1:
 		for i in na:
 			var q := [pts[j][i], pts[j][i + 1], pts[j + 1][i + 1], pts[j + 1][i]]
 			for k in [0, 2, 1, 0, 3, 2]:
@@ -235,7 +237,7 @@ func update(dt: float, stealth: bool) -> int:
 		qs.modulate.a = 0.6 + sus * 0.4
 	var c: Color = FANC.get(state, Color("#ffd23f"))
 	# luz do olho no chão: suave, como uma lanterna (mais forte quando ele te vê)
-	fan_m.albedo_color = Color(c.lerp(Color.WHITE, 0.3), 0.3 if state == "alert" else 0.13 + sin(G.time * 3.0) * 0.02)
+	fan_m.albedo_color = Color(c.lerp(Color.WHITE, 0.3), 0.32 if state == "alert" else 0.11 + sin(G.time * 3.0) * 0.015)
 	bulb_m.albedo_color = c
 	bulb_m.emission = c
 	fan.global_position = Vector3(pos.x, 0.045, pos.z)
