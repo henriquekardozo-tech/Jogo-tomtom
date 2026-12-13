@@ -402,6 +402,11 @@ func _update_walk(dt: float) -> void:
 		G.main.dash_tick(global_position, dash_dir)
 	knock *= maxf(0.0, 1.0 - dt * 6.0)
 	mom *= maxf(0.0, 1.0 - dt * (12.0 if on_ground else 0.35))
+	# move_and_slide usa o tempo real do quadro; num engasgo (celular lento, carregando) esse tempo
+	# fica enorme e o herói "voava" longe de uma vez. O jogo anda no passo limitado (dt).
+	var real_dt := get_process_delta_time()
+	if real_dt > dt + 0.0001:
+		velocity *= dt / real_dt
 	move_and_slide()
 	if is_on_ceiling() and vy > 0.0:
 		vy = 0.0

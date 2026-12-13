@@ -50,6 +50,22 @@ func _ready() -> void:
 			main.player.global_position = Vector3(-1.0, 0, 1.5)
 			main.cam_yaw = 0.2
 			main.cam_pitch = 0.6],
+		["armario", func():
+			# herói em cima do armário (escalada) com a pilha do nível 2 ao lado
+			for o in main.olhudos:
+				o.show_me(false)
+			for sp in main.spiders.duplicate():
+				main.kill_spider(sp, true)
+			main.set_mood("quarto")
+			G.phase = "explore"
+			G.hearts = G.max_hearts
+			for p in main.pilhas:
+				p.g.visible = true
+			main.player.global_position = Vector3(1.0, 3.45, -6.1)
+			main.player.yaw = 0.3
+			main.cam_yaw = 0.35
+			main.cam_pitch = 0.22
+			main.snap_camera()],
 		["chefe", func():
 			for o in main.olhudos:
 				o.show_me(false)
