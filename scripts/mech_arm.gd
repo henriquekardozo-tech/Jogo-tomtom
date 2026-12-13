@@ -5,8 +5,11 @@ extends Node3D
 var side := 1
 var tier := 0
 var role := "fight"
-var segs: Array[Node3D] = []
-var links: Array[Node3D] = []
+# as 16 vértebras e mangueiras são desenhadas em 3 "lotes" (MultiMesh): 3 desenhos em vez de 32
+var mm_steel: MultiMesh
+var mm_acc: MultiMesh
+var mm_hose: MultiMesh
+var radii: Array[float] = []
 var claw: Node3D
 var fingers: Array[Node3D] = []
 var C: Array[Vector3] = []     # pontos de controle (locais)
@@ -30,19 +33,12 @@ func setup(s: int, t: int, r: String, tint: Color) -> void:
 	var steel := U.metal(Color("#9aa1aa"), 0.35)
 	var dark := U.mat(Color("#2a2d33"), 0.55, 0.2)
 	var accent := U.mat(tint.lerp(Color("#8a8f96"), 0.45), 0.4, 0.6)
+	# vértebra de metal (anel) + mangueira de borracha até a próxima
 	for i in N:
-		var seg := Node3D.new()
-		add_child(seg)
-		var r0 := lerpf(0.07, 0.045, float(i) / N)
-		# vértebra de metal (anel) + mangueira de borracha até a próxima
-		var disc := U.add(seg, U.cyl(r0, r0, 0.045, 18), accent if i % 4 == 2 else steel)
-		disc.rotation.x = PI / 2
-		var lk := Node3D.new()
-		seg.add_child(lk)
-		var hose := U.add(lk, U.cyl(r0 * 0.62, r0 * 0.62, 1.0, 12), dark, Vector3(0, 0, -0.5))
-		hose.rotation.x = PI / 2
-		links.append(lk)
-		segs.append(seg)
+		radii.append(lerpf(0.07, 0.045, float(i) / N))
+	mm_steel = _batch(U.cyl(1.0, 1.0, 0.045, 18), steel, N - 4)      # 4 das 16 vértebras são coloridas
+	mm_acc = _batch(U.cyl(1.0, 1.0, 0.045, 18), accent, 4)
+	mm_hose = _batch(U.cyl(1.0, 1.0, 1.0, 12), dark, N)
 	claw = Node3D.new()
 	add_child(claw)
 	U.add(claw, U.sph(0.09, 16, 12), steel)
@@ -63,6 +59,18 @@ func setup(s: int, t: int, r: String, tint: Color) -> void:
 	for i in 4:
 		C.append(Vector3.ZERO)
 	U.outline_tree(self, 0.012)
+
+
+func _batch(mesh: Mesh, m: Material, count: int) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = count
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = m
+	add_child(mi)
+	return mm
 
 
 func base_pose() -> Array[Vector3]:
@@ -124,17 +132,29 @@ func update(dt: float) -> void:
 			W[i] = tw
 		C[i] = to_local(W[i])
 	var a := bez(1.0)
+	var flat := Basis.from_euler(Vector3(PI / 2, 0, 0))
+	var si := 0
+	var ai := 0
 	for i in N:
 		var p0 := bez(float(i) / N)
 		var p1 := bez(float(i + 1) / N) if i < N - 1 else a
 		var d := p1 - p0
 		var dl := d.length()
+		var ts := Transform3D(Basis.IDENTITY, p0)
 		if dl > 0.0005:
 			var upv := Vector3.UP if absf(d.y / dl) < 0.95 else Vector3.FORWARD
-			segs[i].transform = Transform3D(Basis.looking_at(d / dl, upv), p0)
+			ts = Transform3D(Basis.looking_at(d / dl, upv), p0)
+		var r0: float = radii[i]
+		var disc := ts * Transform3D(flat * Basis.from_scale(Vector3(r0, 1, r0)), Vector3.ZERO)
+		if i % 4 == 2:
+			mm_acc.set_instance_transform(ai, disc)
+			ai += 1
 		else:
-			segs[i].position = p0
-		links[i].scale = Vector3(1, 1, maxf(0.001, dl))
+			mm_steel.set_instance_transform(si, disc)
+			si += 1
+		var rh := r0 * 0.62
+		var hose := ts * Transform3D(Basis.from_scale(Vector3(1, 1, maxf(0.001, dl))), Vector3.ZERO) * Transform3D(flat * Basis.from_scale(Vector3(rh, 1, rh)), Vector3(0, 0, -0.5))
+		mm_hose.set_instance_transform(i, hose)
 	var b := bez(0.96)
 	claw.position = a
 	var dir := (a - b)

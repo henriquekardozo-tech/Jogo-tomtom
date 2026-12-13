@@ -12,6 +12,7 @@ var ok := true
 func _ready() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
+	main.perf_off = true      # teste: não muda os gráficos sozinho
 
 
 func say(s: String) -> void:

@@ -157,6 +157,7 @@ static func pbr(name: String, tint := Color.WHITE, scale := 1.0, rough_k := 1.0,
 	m.roughness = rough_k
 	m.uv1_triplanar = true
 	m.uv1_world_triplanar = world
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC   # chão e paredes nítidos de longe
 	m.uv1_scale = Vector3.ONE / scale
 	m.uv1_triplanar_sharpness = 4.0
 	return m
@@ -410,6 +411,17 @@ static func model(parent: Node3D, name: String, pos: Vector3, height := 0.0, ry 
 	holder.position = pos
 	holder.rotation.y = ry
 	return holder
+
+
+## Caixa (no mundo) que envolve todas as malhas de um modelo já colocado na cena.
+static func model_aabb(n: Node) -> AABB:
+	var out := AABB()
+	var has := false
+	for m in n.find_children("*", "MeshInstance3D", true, false):
+		var a: AABB = (m as MeshInstance3D).global_transform * (m as MeshInstance3D).get_aabb()
+		out = a if not has else out.merge(a)
+		has = true
+	return out
 
 
 ## Tira a sombra de um modelo (ex.: cúpula de luminária com a luz dentro: senão recorta manchas duras no chão).

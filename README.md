@@ -40,7 +40,8 @@ Esse link abre no celular e dá para mandar no WhatsApp. Funciona melhor com o c
 | Oficina do Braço | O | Back | Botão Oficina |
 | Gráficos Alto / Médio / Leve | G | | Botão Gráficos |
 
-Se o jogo ficar lento, troque os gráficos para **Médio** ou **Leve**.
+Se o computador não der conta, o jogo baixa os gráficos sozinho para ficar suave (e avisa na tela). Você também pode trocar para **Médio** ou **Leve** quando quiser.
+Se o herói ficar preso dentro de algum móvel, ele é solto sozinho no lugar livre mais perto.
 
 ## O que tem na Fase 1
 
@@ -89,4 +90,7 @@ Nada foi copiado de outros jogos. Os gráficos realistas usam materiais livres (
 
 O arquivo `tests/teste_automatico.tscn` joga a fase inteira sozinho (com a fase bônus) e diz se algo quebrou.
 O `tests/teste_lab.tscn` testa só a fase bônus, bem mais rápido.
+O `tests/teste_escalar.tscn` joga com controle simulado: corre até cada móvel, pula e escala, e confere se as 3 pilhas do nível 2 dá para pegar.
+O `tests/teste_preso.tscn` solta o herói em milhares de pontos do quarto, da casa e do laboratório e avisa se ele ficar preso em algum lugar.
+(Esses dois rodam com `godot --headless --fixed-fps 60 res://tests/teste_escalar.tscn`.)
 O GitHub roda esse teste a cada mudança. Para rodar no seu computador, abra essa cena no Godot e aperte **F6**.

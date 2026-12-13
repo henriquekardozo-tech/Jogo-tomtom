@@ -68,6 +68,11 @@ func solid(x0: float, x1: float, z0: float, z1: float, bot: float, top: float, o
 	cs.shape = sh
 	sb.add_child(cs)
 	sb.position = Vector3((x0 + x1) / 2.0, (bot + top) / 2.0, (z0 + z1) / 2.0)
+	# camada 1: paredes, chão e móveis grandes (a câmera bate neles)
+	# camada 3: móveis pequenos (o herói bate, a câmera passa sem dar pulo)
+	var small := top - bot < 1.8 and x1 - x0 < 4.0 and z1 - z0 < 4.0
+	sb.collision_layer = 4 if small else 1
+	sb.collision_mask = 0
 	if opts.has("bouncy"):
 		sb.set_meta("bouncy", opts.bouncy)
 		sb.set_meta("name", opts.get("name", ""))
@@ -335,7 +340,7 @@ func _back_wall() -> void:
 	var az := -6.35
 	var aw := 3.0
 	var ad := 1.3
-	var ah := 4.2
+	var ah := 3.3      # altura real de armário: o herói cabe em cima (teto 6,0) e dá para escalar
 	var arm_m := U.pbr("PaintedWood007A", Color(1.0, 1.0, 1.05), 1.6)
 	var arm_m2 := U.pbr("PaintedWood007A", Color(0.75, 0.75, 0.8), 1.6)
 	blk(ax, 0, az, aw, ah, ad, arm_m)
@@ -343,17 +348,17 @@ func _back_wall() -> void:
 	blk(ax, 0, az, aw + 0.08, 0.18, ad + 0.06, arm_m2)
 	var inside := blk(ax, 0.2, az + 0.1, aw - 0.2, ah - 0.4, ad - 0.1, U.mat(Color("#2a1650")))
 	inside.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var bar := add(U.cyl(0.03, 0.03, 2.6, 8), U.metal(Color("#cccccc")), Vector3(ax, 3.5, az + 0.25))
+	var bar := add(U.cyl(0.03, 0.03, 2.6, 8), U.metal(Color("#cccccc")), Vector3(ax, ah - 0.7, az + 0.25))
 	bar.rotation.z = PI / 2
 	var shirt_cols := [Color("#ff5d8f"), Color("#3ee6e0"), Color("#ffd23f"), Color("#2ecc71")]
 	for i in 4:
-		var sh := add(U.rbox(0.55, 0.9, 0.06), U.fabric(shirt_cols[i]), Vector3(ax - 1 + i * 0.62, 2.95, az + 0.25))
+		var sh := add(U.rbox(0.55, 0.9, 0.06), U.fabric(shirt_cols[i]), Vector3(ax - 1 + i * 0.62, ah - 1.25, az + 0.25))
 		sh.rotation.y = PI / 2 * 0.15 * (1 if i % 2 == 1 else -1)
 	for s in [-1, 1]:
 		var piv := group(Vector3(ax + s * aw / 2, 0, az + ad / 2 + 0.02))
 		blk(-s * aw / 4, 0.2, 0.03, aw / 2 - 0.04, ah - 0.4, 0.06, U.pbr("PaintedWood007A", Color(1.1, 1.1, 1.15), 1.6), piv)
 		blk(-s * aw / 4, 0.6, 0.07, aw / 2 - 0.4, ah - 1.4, 0.02, arm_m2, piv)
-		blk(-s * (aw / 2 - 0.22), 1.9, 0.1, 0.06, 0.4, 0.06, U.metal(Color("#c9a65a"), 0.3), piv)
+		blk(-s * (aw / 2 - 0.22), 1.55, 0.1, 0.06, 0.4, 0.06, U.metal(Color("#c9a65a"), 0.3), piv)
 		arm_doors.append({"piv": piv, "s": s, "open": 0.0, "want": 0.0})
 	solid(ax - aw / 2, ax + aw / 2, -7, az + ad / 2, 0, ah + 0.12, {"name": "armario"})
 
@@ -760,6 +765,7 @@ func _props() -> void:
 	# objetos realistas (Poly Haven, CC0) para o quarto parecer de verdade
 	U.model(self, "wall_clock", Vector3(2.4, 3.4, 6.98), 0.5, PI)
 	U.model(self, "boombox", Vector3(2.3, 0, 6.55), 0.55, PI)
+	solid(1.95, 2.65, 6.45, 7.0, 0, 0.55)
 	U.model(self, "rubber_duck_toy", Vector3(-1.4, 2.6, 6.6), 0.35, PI + 0.4)
 	U.model(self, "football", Vector3(-1.2, 0, 3.4), 0.36, 0.3)
 	U.model(self, "cardboard_box_01", Vector3(-8.25, 0, -1.2), 0.0, 0.2, Vector3(0.7, 0.62, 0.9))
