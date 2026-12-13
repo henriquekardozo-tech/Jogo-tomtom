@@ -8,7 +8,7 @@ const WH := 6.0
 
 const LVXP := [0, 0, 40, 100, 180, 280, 400, 550, 720, 900, 1100]
 
-const VERSAO := "6 · 13/dez/2026"     # mude a cada atualização publicada
+const VERSAO := "7 · 13/dez/2026"     # mude a cada atualização publicada
 
 var hero := {
 	"name": "Tomtom",
@@ -49,6 +49,8 @@ var has_arm := false
 var up := {}          # upgrades comprados: id -> quantidade
 var powers: Array = []   # poderes aprendidos com a Mestra: "dash", "luz", "escudo"
 var power := ""          # poder escolhido agora
+var bonuses := {}        # poderes especiais das Cartas das Mestras (id -> true), ganhos respondendo perguntas
+var cards := {}          # cartas das Mestras já lidas (id -> true)
 const POWER_INFO := {
 	"dash": {"name": "Impulso", "col": Color("#7fe3ff")},
 	"luz": {"name": "Lanterna", "col": Color("#ffe9a8")},
@@ -61,6 +63,7 @@ var time := 0.0
 
 # referências preenchidas pelo main.gd
 var main: Node3D
+var reading := false     # uma fala está esperando o toque/clique (o mundo para)
 var player: CharacterBody3D
 var room: Node3D
 var ui: CanvasLayer
@@ -69,7 +72,7 @@ var ui: CanvasLayer
 ## Cada uma é um Dictionary {x0,x1,z0,z1,bot,top,name,bouncy}.
 var boxes: Array = []
 
-const PAUSED := ["menu", "letter", "power", "lose", "end", "shop", "lvlcard"]
+const PAUSED := ["menu", "letter", "power", "lose", "end", "shop", "lvlcard", "quiz"]
 const COMBAT := ["stealth", "fight", "bonus", "torre"]
 
 
@@ -91,6 +94,10 @@ func save_quality() -> void:
 
 func owned(id: String) -> int:
 	return int(up.get(id, 0))
+
+
+func bonus_on(id: String) -> bool:
+	return bonuses.has(id)
 
 
 func paused() -> bool:

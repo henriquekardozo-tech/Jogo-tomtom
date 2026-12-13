@@ -15,7 +15,7 @@ const Trovao := preload("res://scripts/trovao.gd")
 const SHOP := [
 	{"id": "jump2", "icon": "2x", "col": Color("#3ee6e0"), "name": "Braço Mola", "price": 15, "desc": "Pulo duplo! Aperte pular de novo no ar."},
 	{"id": "arm2", "icon": "+1", "col": Color("#ff9f4a"), "name": "Segundo Braço", "price": 25, "desc": "Mais um braço nas costas: golpes com o dobro de força."},
-	{"id": "hook", "icon": "G", "col": Color("#ffd23f"), "name": "Braço Gancho", "price": 20, "desc": "Agarre os ganchos dourados (Usar) e balance até lugares altos."},
+	{"id": "hook", "icon": "G", "col": Color("#ffd23f"), "name": "Braço Gancho", "price": 20, "desc": "Pule perto de um gancho dourado e SEGURE o Pular: o braço agarra e você balança até lugares altos."},
 	{"id": "grab", "icon": "P", "col": Color("#b8f5c0"), "name": "Braço Pegador", "price": 20, "desc": "Pegue brinquedos (Usar) e lance nos inimigos (Braço)."},
 	{"id": "heart", "icon": "<3", "col": Color("#ff4d6d"), "name": "Coração Extra", "price": 12, "desc": "+1 coração de vida. Dá pra comprar 2 vezes.", "max": 2},
 	{"id": "magnet", "icon": "M", "col": Color("#c9d3e6"), "name": "Ímã de Moedas", "price": 10, "desc": "As moedas perto de você vêm sozinhas."},
@@ -66,9 +66,11 @@ var inter: Array = []
 var casa: Node3D
 var lab: Node3D = null        # laboratório da Mestra (fase bônus), criado quando a gente chega lá
 var torre: Node3D = null      # chefe 2: a Torre do Vento (medo de altura)
+var mestras: Node3D              # Cartas das Mestras (perguntas que liberam poderes especiais)
 var cam_box := Rect2(-G.RX + 0.35, -G.RZ + 0.35, G.RX * 2 - 0.7, G.RZ * 2 - 0.7)
 var cam_center := Vector3(0, 0, 1.667)
 var cam_focus: Node3D = null
+var cam_orbit := Vector3.INF   # centro de uma torre: subindo em volta dela, a câmera fica do lado de fora olhando para ela
 var cam_auto_p := 0.0        # inclinação que a câmera ajusta sozinha (teto baixo, canto apertado)
 var cam_auto_target := 0.0
 var cam_turn := 0.0          # quanto ela ainda quer girar sozinha para achar um lado livre
@@ -84,6 +86,12 @@ var timers: Array = []
 var dq: Array = []
 var d_cur = null
 var d_t := 0.0
+var d_shown := 0.0          # quantas letras da fala já apareceram (máquina de escrever)
+var d_len := 0
+var d_age := 0.0
+var d_blip := 0
+var talk_auto := false      # testes: as falas passam sozinhas, como antigamente
+const TYPE_CPS := 42.0      # letras por segundo
 var sneak_toggle := false
 var shop_prev := "explore"
 var shop_return: Callable
@@ -102,6 +110,7 @@ var ambient_k := 1.0
 var fill: DirectionalLight3D      # luz de preenchimento que acompanha a câmera
 var refl_sky: ProceduralSkyMaterial   # o que o metal e o verniz refletem
 var test_move := Vector2.ZERO   # usado só pelo teste automático
+var test_jump_hold := false     # teste: "segurando" o pulo
 
 
 func _ready() -> void:
@@ -116,6 +125,8 @@ func _ready() -> void:
 	G.hearts = 5
 	G.has_arm = false
 	G.up = {}
+	G.bonuses = {}
+	G.cards = {}
 	G.time = 0.0
 	_input_map()
 	_environment()
@@ -137,7 +148,11 @@ func _ready() -> void:
 	casa = load("res://scripts/casa.gd").new()
 	add_child(casa)
 	casa.build(self)
+	mestras = load("res://scripts/mestras.gd").new()
+	add_child(mestras)
+	mestras.build(self)
 	_interactions()
+	inter.append_array(mestras.inters())
 	apply_quality()
 	set_mood("quarto")
 	set_area("quarto")
@@ -174,8 +189,9 @@ func _input_map() -> void:
 	_key("cam_cima", [], [], [[JOY_AXIS_RIGHT_Y, -1.0]])
 	_key("cam_baixo", [], [], [[JOY_AXIS_RIGHT_Y, 1.0]])
 	_key("pular", [KEY_SPACE], [JOY_BUTTON_A])
-	_key("usar", [KEY_E], [JOY_BUTTON_Y])
-	_key("braco", [KEY_J, KEY_F, KEY_K], [JOY_BUTTON_X, JOY_BUTTON_RIGHT_SHOULDER])
+	# Usar no F (o E fica colado no W e ativava sem querer); o gancho agora é segurar o Pular
+	_key("usar", [KEY_F], [JOY_BUTTON_Y])
+	_key("braco", [KEY_J, KEY_K], [JOY_BUTTON_X, JOY_BUTTON_RIGHT_SHOULDER])
 	_key("agachar", [KEY_SHIFT], [JOY_BUTTON_LEFT_SHOULDER])
 	_key("agachar_fixo", [KEY_C], [JOY_BUTTON_B])
 	_key("oficina", [KEY_O], [JOY_BUTTON_BACK])
@@ -187,6 +203,19 @@ func _input_map() -> void:
 
 
 func _unhandled_input(e: InputEvent) -> void:
+	# lendo uma fala: qualquer botão principal (pular, usar, braço, Enter, clique, toque) passa a fala
+	if reading() and not G.paused():
+		var go := false
+		if e is InputEventKey or e is InputEventJoypadButton:
+			go = e.is_action_pressed("pular") or e.is_action_pressed("usar") or e.is_action_pressed("braco") or e.is_action_pressed("ok")
+		elif e is InputEventMouseButton:
+			go = e.pressed and e.button_index == MOUSE_BUTTON_LEFT
+		elif e is InputEventScreenTouch:
+			go = e.pressed
+		if go:
+			advance_talk()
+			get_viewport().set_input_as_handled()
+			return
 	if e is InputEventKey or e is InputEventJoypadButton:
 		if e.is_action_pressed("pular"):
 			if G.phase == "menu":
@@ -219,7 +248,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			elif G.phase == "power":
 				power_ok()
 			elif d_cur != null:
-				next_line()
+				advance_talk()
 	# câmera: arrastar com o mouse ou com o dedo; toque rápido = braço
 	if e is InputEventMouseButton and e.device != InputEvent.DEVICE_ID_EMULATION and e.button_index == MOUSE_BUTTON_LEFT:
 		if e.pressed:
@@ -585,8 +614,18 @@ func _update_camera(dt: float) -> void:
 		last_drag = G.time
 	var manual := G.time - last_drag < 1.6
 	var busy := G.paused() or cam_focus != null
+	# 0) subindo a torre: a câmera fica do lado de fora da espiral, um pouco atrás, mostrando o próximo degrau
+	#    (seguindo as costas do herói ela entrava na coluna e batia nas plataformas de cima)
+	var orbit := cam_orbit != Vector3.INF and not manual and not busy
+	if orbit:
+		var off := Vector2(pp.x - cam_orbit.x, pp.z - cam_orbit.z)
+		if off.length() > 1.2:
+			cam_yaw = lerp_angle(cam_yaw, atan2(off.x, off.y) - 0.5, minf(1.0, dt * 2.2))
+			cam_turn = 0.0
+		else:
+			orbit = false
 	# 1) anda atrás do herói: quando ele anda (e ninguém está mexendo na câmera) ela vai para as costas dele
-	if not manual and not busy and player.spd > 0.3 and player.climb == null and player.hang == null and player.zip == null:
+	if not orbit and not manual and not busy and player.spd > 0.3 and player.climb == null and player.hang == null and player.zip == null:
 		# só quando ele anda mais ou menos para a frente: andando de lado (ou vindo para a câmera)
 		# ela fica parada, senão segurar "direita" fazia o herói andar em círculo
 		# (mas se a câmera já está apertada contra uma parede, ela gira para sair do aperto)
@@ -606,7 +645,8 @@ func _update_camera(dt: float) -> void:
 	if cam_probe_t <= 0.0:
 		cam_probe_t = 0.12
 		_probe_camera(tgt2, dist, manual)
-	if not manual and not busy:
+	if not manual and not G.paused() and not orbit:
+		# (também nas cenas: se a mamãe entra no corredor, a câmera gira para não ficar atrás da parede)
 		var step := cam_turn * minf(1.0, dt * 2.2)
 		cam_yaw += step
 		cam_turn -= step
@@ -616,7 +656,7 @@ func _update_camera(dt: float) -> void:
 	var pitch := clampf(cam_pitch + cam_auto_p + close_k * 0.3, -0.08, 1.25)
 	cam_dist = lerpf(cam_dist, dist, minf(1.0, dt * 4.0))
 	cam_pivot.global_position = cam_pivot.global_position.lerp(tgt2, minf(1.0, dt * 10.0))
-	cam_pivot.rotation = Vector3(-pitch, cam_yaw, 0)
+	cam_pivot.rotation = Vector3(-pitch, cam_yaw, sin(G.time * 3.1) * 0.1 * minf(1.0, player.dizzy_t))    # tonto: a câmera balança
 	if shake > 0.0:
 		shake -= dt
 		cam_pivot.global_position += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.4
@@ -682,12 +722,23 @@ func _fade_candidates(root: Node, reset := true) -> void:
 		return
 	for g in root.find_children("*", "GeometryInstance3D", true, false):
 		var gi := g as GeometryInstance3D
+		if gi.has_meta("nofade") or _in_person(gi, root):
+			continue      # gente (a mamãe) nunca some: antes a roupa dela sumia e ficava só cabeça e braços
 		var bb: AABB = gi.global_transform * gi.get_aabb()
 		var big := maxf(bb.size.x, maxf(bb.size.y, bb.size.z))
 		# paredes, chão e teto não entram (são enormes e a câmera nunca fica atrás deles)
 		if big < 0.35 or (bb.size.x > 6.0 and bb.size.z > 6.0) or (bb.size.y > 3.5 and maxf(bb.size.x, bb.size.z) > 5.0):
 			continue
 		fade_list.append(gi)
+
+
+func _in_person(n: Node, root: Node) -> bool:
+	var p := n.get_parent()
+	while p != null and p != root:
+		if p is Human:
+			return true
+		p = p.get_parent()
+	return false
 
 
 var fade_refresh := 0.0
@@ -700,7 +751,8 @@ func _update_fade(dt: float) -> void:
 	if fade_t <= 0.0:
 		fade_t = 0.1
 		var cam := camera.global_position
-		var pp := player.global_position
+		# nas cenas a câmera olha para quem está agindo (a mamãe): é ela que não pode ficar tapada
+		var pp := player.global_position if cam_focus == null else cam_focus.global_position
 		var head := pp + Vector3(0, 1.7, 0)
 		var chest := pp + Vector3(0, 1.0, 0)
 		var want := {}
@@ -1076,13 +1128,16 @@ func once_say(key: String, who: String, text: String, dur := 0.0) -> void:
 	say(who, text, dur)
 
 
-func say(who: String, text: String, dur := 0.0, fn := Callable()) -> void:
-	dq.append({"who": who, "text": text, "dur": dur if dur > 0.0 else maxf(2.4, text.length() * 0.065), "fn": fn})
+## Fala na caixa de baixo. Ela fica na tela até a pessoa tocar/clicar (para dar tempo de ler);
+## enquanto isso o jogo espera (inimigos e herói param). "dur" só vale para falas rápidas (say_idle).
+func say(who: String, text: String, dur := 0.0, fn := Callable(), auto := false) -> void:
+	dq.append({"who": who, "text": text, "dur": dur if dur > 0.0 else maxf(2.4, text.length() * 0.065), "fn": fn, "auto": auto})
 
 
+## Comentário rápido (no meio da ação): passa sozinho e não para o jogo.
 func say_idle(who: String, text: String, dur := 0.0) -> void:
 	if d_cur == null and dq.is_empty():
-		say(who, text, dur)
+		say(who, text, dur, Callable(), true)
 
 
 func clear_talk() -> void:
@@ -1093,21 +1148,83 @@ func clear_talk() -> void:
 		next_line()
 
 
+func _line_auto() -> bool:
+	return d_cur != null and (talk_auto or bool(d_cur.get("auto", false)))
+
+
+## A pessoa tocou/clicou para seguir: primeiro completa a frase, depois passa para a próxima.
+func advance_talk() -> void:
+	if d_cur == null or d_age < 0.18:
+		return
+	if d_shown < d_len:
+		d_shown = d_len
+		ui.dlg_text.visible_characters = -1
+		ui.show_more(not _line_auto())
+		return
+	Sfx.play("next")
+	next_line()
+
+
+## Está lendo uma fala que espera o toque? (o jogo fica parado)
+func reading() -> bool:
+	return d_cur != null and not _line_auto()
+
+
 func next_line() -> void:
 	var c = d_cur
 	d_cur = null
+	G.reading = false
 	ui.hide_dialog()
 	if c != null and (c.fn as Callable).is_valid():
 		c.fn.call()
+
+
+func _voice(who: String) -> float:
+	if who.begins_with("Mestra") or who == "Mamãe":
+		return 0.82
+	if who == "{n}":
+		return 1.3 if String(G.hero.get("gender", "")) == "Menina" else 1.18
+	if who == "Sombra" or who == "???":
+		return 0.6
+	if who == "Vertigem" or who == "A Vertigem":
+		return 0.95
+	return 1.0
 
 
 func _update_dialog(dt: float) -> void:
 	if d_cur == null and not dq.is_empty():
 		d_cur = dq.pop_front()
 		var nm: String = G.hero.name
-		ui.show_dialog(String(d_cur.who).replace("{n}", nm), String(d_cur.text).replace("{n}", nm))
+		var txt := String(d_cur.text).replace("{n}", nm)
+		var auto := _line_auto()
+		ui.show_dialog(String(d_cur.who).replace("{n}", nm), txt, not talk_auto)
 		d_t = d_cur.dur
-	if d_cur != null:
+		d_len = txt.length()
+		d_shown = float(d_len) if talk_auto else 0.0
+		d_age = 0.0
+		d_blip = 0
+		if not talk_auto:
+			Sfx.play("fala", _voice(String(d_cur.who)))
+		if auto:
+			ui.show_more(false)
+	if d_cur == null:
+		G.reading = false
+		return
+	d_age += dt
+	var auto2 := _line_auto()
+	G.reading = not auto2
+	if d_shown < d_len:
+		d_shown = minf(float(d_len), d_shown + dt * TYPE_CPS * (1.6 if auto2 else 1.0))
+		ui.dlg_text.visible_characters = int(d_shown)
+		# um bipe a cada 3 letras, com a "voz" de quem fala
+		var n := int(d_shown) / 3
+		if n > d_blip:
+			d_blip = n
+			Sfx.play("blip", _voice(String(d_cur.who)) * randf_range(0.94, 1.06))
+		if d_shown >= d_len:
+			ui.dlg_text.visible_characters = -1
+			ui.show_more(not auto2)
+	elif auto2:
 		d_t -= dt
 		if d_t <= 0.0:
 			next_line()
@@ -1305,15 +1422,17 @@ func nearest_inter():
 	if player.hang != null:
 		var n = player.next_ring_from(player.hang.ring, 5.2)
 		if n != null:
-			return {"label": "Pular para o próximo gancho", "act": func(): player.start_zip(n)}
+			return {"label": "Pular: soltar  ·  Segure o Pular: próximo gancho", "hint": true, "act": func(): pass}
 		return {"label": "Soltar do gancho", "act": func(): player.release_hang(false)}
 	var best = null
 	var bd := 99.0
 	for it in inter:
 		if not it.can.call():
 			continue
-		var ip: Vector3 = it.pos
+		var ip: Vector3 = it.pos_fn.call() if it.has("pos_fn") else it.pos
 		var d := Vector2(ip.x - pp.x, ip.z - pp.z).length()
+		if it.get("prio", false) and d < it.get("r", 1.9) and absf(pp.y - ip.y) < it.get("dy", 1.3):
+			return it      # Carta das Mestras perto: ela vem primeiro
 		if d < it.get("r", 1.9) and absf(pp.y - ip.y) < 1.3 and d < bd:
 			bd = d
 			best = it
@@ -1332,6 +1451,7 @@ func nearest_inter():
 		return best
 	if G.can_act() and not player.climb_front_info().is_empty():
 		return {"label": "Escalar", "act": func(): player.climb_front()}
+	# gancho: não é mais no Usar (ativava sem querer); só uma dica de "segure o pulo"
 	if G.owned("hook") > 0 and G.has_arm and player.zip == null and player.hang == null:
 		var br = null
 		var rd := 99.0
@@ -1342,21 +1462,31 @@ func nearest_inter():
 				rd = d3
 				br = r
 		if br != null:
-			var rr = br
-			return {"label": "Gancho: pendurar", "act": func(): player.start_zip(rr)}
+			return {"label": "Gancho: pule e SEGURE o Pular", "hint": true, "act": func(): pass}
 	return null
 
 
 func interact() -> void:
+	if reading():
+		advance_talk()
+		return
 	if not G.can_act() and G.phase != "explore":
 		if d_cur != null:
-			next_line()
+			advance_talk()
 		return
 	var it = nearest_inter()
-	if it != null:
+	if it != null and not it.get("hint", false):
 		it.act.call()
 	elif d_cur != null:
-		next_line()
+		advance_talk()
+
+
+## Botão Pular do celular: passa a fala se estiver lendo, senão pula.
+func jump_input() -> void:
+	if reading():
+		advance_talk()
+		return
+	player.jump_press()
 
 
 # ---------------------------------------------------------------- TV
@@ -1426,8 +1556,8 @@ func throw_obj() -> void:
 		var tp2: Vector3 = best.pos
 		dir = Vector3(tp2.x - from.x, best.y - from.y, tp2.z - from.z)
 		var d2 := dir.length()
-		dir = dir.normalized() * 16.0
-		dir.y += d2 * 0.18
+		dir = dir.normalized() * (21.0 if G.bonus_on("marta") else 16.0)
+		dir.y += d2 * (0.14 if G.bonus_on("marta") else 0.18)
 		player.yaw = atan2(tp2.x - pp.x, tp2.z - pp.z)
 	else:
 		dir = Vector3(fx * 13, 3, fz * 13)
@@ -1562,6 +1692,10 @@ func power_modal(t: String, n: String, txt: String, btn: String, cb: Callable) -
 	ui.pow_btn.text = btn
 	pow_cb = cb
 	ui.show_modal("power")
+
+
+func quiz_answer(idx: int) -> void:
+	mestras.answer(idx)
 
 
 func power_ok() -> void:
@@ -1843,6 +1977,7 @@ func boss_defeated() -> void:
 	Sfx.music("happy")
 	for b in boss.brows:
 		b.visible = false
+	boss.calm()
 	say("Sombra", "Tá bom, tá bom! Você venceu...", 2.6)
 	say("Sombra", "Eu só queria um pouco de companhia. Posso morar no armário? Eu fico quietinha.", 4.4)
 	say("{n}", "Pode. Mas sem susto, combinado?", 2.6, func():
@@ -1901,6 +2036,8 @@ func _in_arm(n: Node) -> bool:
 ## Só desenha o lugar onde o herói está (quarto, casa ou laboratório).
 ## Os outros ficam escondidos: a placa de vídeo não gasta tempo com luzes e sombras que ninguém vê.
 func set_area(a: String) -> void:
+	if mestras != null:
+		mestras.set_area(a)
 	room.visible = a == "quarto"
 	casa.visible = a == "casa"
 	if lab != null:
@@ -1941,7 +2078,7 @@ func start_torre() -> void:
 func finish_phase() -> void:
 	after(1.5, func():
 		var ac := arm_count()
-		ui.end_text.text = "%s enfrentou o medo do escuro, treinou com a Mestra (a mamãe, engenheira e inventora dos braços mecânicos) e subiu a Torre do Vento mesmo com medo de altura. Coragem é sentir medo e agir mesmo assim." % G.hero.name
+		ui.end_text.text = "%s enfrentou o medo do escuro, treinou com a Mestra (a mamãe, engenheira e inventora dos braços mecânicos) e subiu a Torre do Vento mesmo com medo de altura. Coragem é sentir medo e agir mesmo assim.\n\nCartas das Mestras: %d de %d." % [G.hero.name, G.cards.size(), mestras.CARDS.size()]
 		ui.end_stats.text = "%d moedas · Nível %d · %d %s · %d poderes novos" % [G.coins, G.hero_lv, ac, "braços mecânicos" if ac > 1 else "braço mecânico", G.powers.size()]
 		ui.show_modal("end")
 		G.phase = "end"
@@ -2091,7 +2228,7 @@ func do_hit() -> void:
 	var pp := player.global_position
 	var fx := sin(player.body.rotation.y)
 	var fz := cos(player.body.rotation.y)
-	var dmg := 2 if G.owned("arm2") > 0 else 1
+	var dmg := (2 if G.owned("arm2") > 0 else 1) + (1 if G.bonus_on("marta") else 0)
 	for t in targets():
 		var tp: Vector3 = t.pos
 		var dx := tp.x - pp.x
@@ -2234,7 +2371,10 @@ func _process(dt: float) -> void:
 	var mv := Vector2(Input.get_axis("esquerda", "direita"), Input.get_axis("tras", "frente"))
 	mv += ui.joy_vec() * Vector2(1, -1) + test_move
 	player.move_in = mv
-	if not G.paused():
+	player.jump_hold = Input.is_action_pressed("pular") or test_jump_hold or (ui.jump_btn != null and ui.jump_btn.down)
+	# lendo uma fala: o mundo espera (dt 0 para o herói, inimigos e chefes); a cena da mamãe continua
+	var wdt := 0.0 if G.reading else dt
+	if not G.paused() and not G.reading:
 		player.step(dt)
 	else:
 		player._animate(dt)
@@ -2242,16 +2382,17 @@ func _process(dt: float) -> void:
 	room.animate(dt, player.global_position)
 	casa.update(dt)
 	if lab != null:
-		lab.update(dt)
+		lab.update(wdt)
 	if torre != null:
-		torre.update(dt)
+		torre.update(wdt)
+	mestras.update(wdt)
 	ui.update_power(player)
-	_update_world(dt)
+	_update_world(wdt)
 	# dica de interação
 	var it = null
-	if G.can_act() or G.phase == "explore":
+	if (G.can_act() or G.phase == "explore") and not G.reading:
 		it = nearest_inter()
-	ui.set_prompt(it.label if it != null else "")
+	ui.set_prompt(it.label if it != null else "", it != null and it.get("hint", false))
 
 
 func _update_world(dt: float) -> void:
@@ -2320,7 +2461,8 @@ func _update_world(dt: float) -> void:
 		# moeda colada na câmera atrapalha a visão: esconde
 		g.visible = g.position.distance_to(camera.global_position) > 1.1
 		var d := g.position.distance_to(pp + Vector3(0, 0.9, 0))
-		if magnet and d < 4.0 and c.age > 0.6 and not paused:
+		var mr := 6.0 if G.bonus_on("ada") else (4.0 if magnet else 0.0)     # o robô da Ada busca as moedas
+		if mr > 0.0 and d < mr and c.age > 0.6 and not paused:
 			g.position = g.position.lerp(pp + Vector3(0, 0.9, 0), minf(1.0, dt * 6.0))
 		if _touches(g.position, pp, 0.85, 0.3) and c.age > 0.35 and not paused:
 			g.queue_free()
@@ -2495,7 +2637,7 @@ func _update_boss(dt: float) -> void:
 		var st: float = boss.slam.t
 		slam_y = st * 1.6 if st < 1.0 else maxf(0.0, 1.6 - (st - 1.0) * 12.0)
 	var hy: float = (1.4 if boss.state in ["chase", "emerge"] else 1.0) * minf(1.0, boss.scl * 1.5)
-	boss.position = Vector3(boss.pos.x, hy + slam_y + sin(G.time * 2.2) * 0.15 - (0.35 if stunned else 0.0), boss.pos.z)
+	boss.position = Vector3(boss.pos.x, hy + slam_y + sin(G.time * 2.2) * 0.04 - (0.15 if stunned else 0.0), boss.pos.z)
 	boss.scale = Vector3.ONE * boss.scl * (1.0 + sin(G.time * 5.0) * 0.03)
 	var look := Vector3(pp.x, boss.position.y, pp.z)
 	if look.distance_to(boss.position) > 0.2:

@@ -531,6 +531,7 @@ func _mom() -> void:
 	add_child(mom)
 	mom.setup("mom")
 	mom.set_look(G.skin_index(G.hero.skin), "ponytail01", G.hero.hair, "1")
+	mom.mestra_gear()
 	mom_pos = Vector3(X(-14.5), FY, 2.6)
 	mom.position = mom_pos
 	mom.play("Idle_FoldArms")

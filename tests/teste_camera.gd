@@ -2,7 +2,7 @@ extends Node
 ## Mede a CÂMERA: o herói anda por vários lugares (quarto, casa, laboratório) e o teste anota
 ## quantas vezes a câmera ficou colada nele (perto demais para ver o caminho) e quantas vezes
 ## uma parede ou um móvel ficou na frente, tapando o herói.
-## Rodar:  godot --headless --fixed-fps 30 res://tests/teste_camera.tscn   (AREA=quarto|casa|lab)
+## Rodar:  godot --headless --fixed-fps 30 res://tests/teste_camera.tscn   (AREA=quarto|casa|lab|torre)
 
 var main: Node3D
 var phase := "boot"
@@ -30,6 +30,7 @@ func _ready() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	main.perf_off = true
+	main.talk_auto = true     # teste: as falas passam sozinhas
 
 
 func _grid(x0: float, x1: float, z0: float, z1: float, y: float, stp: float) -> void:
@@ -55,15 +56,22 @@ func _setup(a: String) -> void:
 		"lab":
 			var L = main.lab
 			_grid(L.X(-19.0), L.X(56.0), L.Z0 + 0.6, L.Z1 - 0.6, L.FY, 3.0)
+		"torre":
+			var T = main.torre
+			_grid(T.TX - 10.0, T.TX + 10.0, -10.0, 10.0, 0.0, 3.0)
+			for pl in T.plats:
+				var p: Vector3 = pl.pos + Vector3(0, 0.03, 0)
+				if main.player.fits_at(p):
+					pts.append(p)
 	print("[camera] %s: %d pontos" % [a, pts.size()])
 	vis.clear()
 	vis_hits.clear()
 	vis_n = 0
-	var root: Node = main.room if a == "quarto" else (main.casa if a == "casa" else main.lab)
+	var root: Node = main.room if a == "quarto" else (main.casa if a == "casa" else (main.lab if a == "lab" else main.torre))
 	for g in root.find_children("*", "GeometryInstance3D", true, false):
 		var gi := g as GeometryInstance3D
-		if not gi.is_visible_in_tree():
-			continue
+		if not gi.is_visible_in_tree() or gi.has_meta("nofade"):
+			continue      # (o facho da lanterna é só luz, não tapa nada)
 		var bb: AABB = gi.global_transform * gi.get_aabb()
 		if bb.size.x < 0.25 and bb.size.y < 0.25 and bb.size.z < 0.25:
 			continue
@@ -93,7 +101,7 @@ func _process(_dt: float) -> void:
 				main.apply_upgrades()
 				main.clear_talk()
 				var want := OS.get_environment("AREA")
-				areas = ["quarto", "casa", "lab"] if want == "" else want.split(",")
+				areas = ["quarto", "casa", "lab", "torre"] if want == "" else want.split(",")
 				phase = "area"
 		"area":
 			if area_i >= areas.size():
@@ -103,6 +111,10 @@ func _process(_dt: float) -> void:
 			var a: String = areas[area_i]
 			if a == "lab" and main.lab == null:
 				main.start_bonus()
+				return
+			if a == "torre" and main.torre == null:
+				main.start_torre()
+				main.torre.V.n.visible = false
 				return
 			if a == "casa":
 				main.casa.enter()
@@ -146,7 +158,7 @@ func _process(_dt: float) -> void:
 			phase = "walk"
 		"walk":
 			main.clear_talk()
-			G.phase = "bonus" if areas[area_i] == "lab" else "explore"
+			G.phase = {"lab": "bonus", "torre": "free"}.get(areas[area_i], "explore")
 			G.hearts = G.max_hearts
 			main.test_move = LEGS[leg]
 			var dt := minf(get_process_delta_time(), 0.05)

@@ -17,6 +17,7 @@ func _ready() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	main.perf_off = true      # teste: não muda os gráficos sozinho
+	main.talk_auto = true     # teste: as falas passam sozinhas
 	shots = [
 		["menu", func(): pass],
 		["nivel1", func():
@@ -73,6 +74,7 @@ func _ready() -> void:
 				o.show_me(false)
 				o.alive = false
 			G.phase = "fight"
+			main.clear_talk()
 			main.boss.visible = true
 			main.boss.state = "chase"
 			main.boss.scl = 1.0
@@ -134,12 +136,34 @@ func _ready() -> void:
 			main.say("Mamãe", "Quer saber um segredo? Desde pequena eu morro de medo do corredor do porão.", 30.0)
 			main.cam_yaw = 2.2
 			main.cam_pitch = 0.12],
+		["mae_perto", func():
+			main.clear_talk()
+			main.casa.mom_pos = main.casa.MOM_HOME
+			main.casa.mom_yaw = 1.9
+			main.casa.mom.play("Idle_Lantern")
+			main.casa.torch_aim_t = main.casa.AIM_WALK
+			main.cam_focus = main.casa.mom
+			main.cam_dist = 2.6
+			main.cam_yaw = 1.9 + PI - 0.5
+			main.cam_pitch = 0.05],
+		["mae_anda", func():
+			main.cam_dist = 7.0
+			main.casa.talked = true
+			main.casa.mom_pos = Vector3(main.casa.OX - 4.8, 0, -3.0)
+			main.casa.mom.rotation.y = PI
+			main.casa._walk([Vector3(main.casa.OX - 4.8, 0, -12.0)], 2.0, func(): pass)
+			main.cam_focus = main.casa.mom
+			main.cam_box = Rect2(main.casa.OX - 6.0, -14.5, 14.0, 19.0)
+			main.cam_yaw = 0.5
+			main.cam_pitch = 0.3],
 		["corredor", func():
 			main.clear_talk()
+			main.casa.path.clear()
 			main.casa.talked = true
 			main.casa.mom_pos = Vector3(main.casa.OX - 4.8, 0, -7.4)
 			main.casa.mom_yaw = PI
 			main.casa.mom.play("Spell_Simple_Idle")
+			main.casa.torch_aim_t = main.casa.AIM_UP
 			main.casa.gather = 1.0
 			main.casa.lantern_boost = 0.6
 			main.say("Mamãe", "Vocês são feitas de medo. O medo pode até falar comigo, mas quem decide sou eu.", 30.0)
@@ -161,7 +185,12 @@ func _ready() -> void:
 			main.cam_box = Rect2(main.casa.SALA.position.x + 0.4, main.casa.SALA.position.y + 0.4, 13.2, 9.2)
 			main.cam_yaw = 2.0
 			main.cam_pitch = 0.15],
+		["quiz", func():
+			main.clear_talk()
+			main.mestras.open("amelia")],
 		["lab", func():
+			main.ui.show_modal("quiz", false)
+			G.phase = "explore"
 			main.clear_talk()
 			main.start_bonus()
 			main.clear_talk()
@@ -260,6 +289,38 @@ func _ready() -> void:
 			main.player.yaw = atan2(out.x, out.z) + 0.5
 			main.cam_yaw = atan2(out.x, out.z) + PI + 0.9
 			main.cam_pitch = 0.35
+			main.snap_camera()],
+		["ponte", func():
+			# ponte das nuvens com a Lanterna acesa: falsas rosadas, verdadeiras douradas
+			var T = main.torre
+			for b in T.beacons:
+				b.lit = true
+			T._start_ponte()
+			main.clear_talk()
+			var p: Vector3 = T.plats[T.plats.size() - 2].pos
+			main.player.reset_moves()
+			main.player.global_position = p + Vector3(0, 0.03, 0)
+			main.player.light_t = 6.0
+			var a := atan2(p.x - T.TX, p.z)
+			main.player.yaw = a + PI / 2
+			main.cam_yaw = a - 0.5
+			main.cam_pitch = 0.3
+			main.snap_camera()],
+		["final", func():
+			# luta final no topo: a Vertigem sopra e joga nuvens tontas, o herói se protege com o escudo
+			var T = main.torre
+			main.player.light_t = 0.0
+			main.player.reset_moves()
+			main.player.global_position = T.deck.pos + Vector3(0.6, 0.03, 1.2)
+			T._start_final()
+			main.clear_talk()
+			T.gust_cd = 99.0
+			T.puff_cd = 99.0
+			T._throw_puff(main.player.global_position)
+			main.player.shield_t = 3.0
+			main.player.yaw = PI
+			main.cam_yaw = 0.4
+			main.cam_pitch = 0.3
 			main.snap_camera()],
 	]
 

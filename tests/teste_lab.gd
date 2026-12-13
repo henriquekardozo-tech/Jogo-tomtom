@@ -13,6 +13,7 @@ func _ready() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	main.perf_off = true      # teste: não muda os gráficos sozinho
+	main.talk_auto = true     # teste: as falas passam sozinhas
 
 
 func say(s: String) -> void:
