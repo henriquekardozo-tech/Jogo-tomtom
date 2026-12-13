@@ -149,10 +149,10 @@ func _process(dt: float) -> void:
 					if main.player.shield_t <= 0.2:
 						main.player.pw_cd.escudo = 0.0
 						main.player.use_power()
-			if G.phase == "end" or t > 120.0:
+			if G.phase == "torre" or G.phase == "end" or t > 120.0:
 				check(L.stage == "fim", "venceu o Robô R-0")
 				check(L.done, "conversa final com a Mestra")
-				check(G.phase == "end", "fase 1 completa (com a fase bônus)")
+				check(main.torre != null and G.phase == "torre", "depois do laboratório vai para o chefe 2 (Torre do Vento)")
 				say("moedas %d, nível %d, xp %d, poderes %s" % [G.coins, G.hero_lv, G.xp, str(G.powers)])
 				say("RESULTADO: " + ("TUDO CERTO" if ok else "TEM PROBLEMA"))
 				get_tree().quit(0 if ok else 1)

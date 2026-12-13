@@ -766,10 +766,13 @@ func _robot_done() -> void:
 	main.say(M, "Treino concluído. Estou muito orgulhosa de você.", 3.0)
 	main.say("{n}", "Mãe, quando eu crescer, quero ser igual a você!", 3.0)
 	main.say(M, "Você não precisa ser igual a ninguém. Seja você: com coragem, com cabeça e com bondade.", 4.6)
-	main.say(M, "E quando sentir medo, lembre: respira, pensa e age. Eu sempre vou estar no rádio.", 4.4, func():
+	main.say(M, "E quando sentir medo, lembre: respira, pensa e age. Eu sempre vou estar no rádio.", 4.4)
+	main.say(M, "Ah... e tem mais uma missão. A luz lá do alto da torre do prédio apagou. Vem comigo para o terraço?", 4.6)
+	main.say("{n}", "Lá no alto?! ...Vou. Se você for junto, eu vou.", 3.2, func():
 		mom.play("Idle_FoldArms", 0.4)
 		done = true
-		main.finish_phase())
+		main.ui.flash(Color.BLACK, 0.8)
+		main.after(0.5, main.start_torre))
 
 
 ## Caiu sem corações: a Mestra dá uma pausa e recomeça daquele ponto.

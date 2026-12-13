@@ -827,6 +827,7 @@ func reset_moves() -> void:
 	mom = Vector3.ZERO
 	armh.reach = null
 	vy = 0.0
+	buffer = 0.0     # pulo apertado antes de um teleporte não dispara depois (subia sozinho na cadeira)
 	dash_t = 0.0
 	light_t = 0.0
 	shield_t = 0.0

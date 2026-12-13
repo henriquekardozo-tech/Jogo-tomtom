@@ -36,19 +36,22 @@ Esse link abre no celular e dá para mandar no WhatsApp. Funciona melhor com o c
 | Agachar (andar escondido) | Shift (segurar) ou C | LB ou B | Agachar |
 | Usar o poder (Impulso, Lanterna, Escudo) | Q | Gatilho direito | Poder |
 | Trocar de poder | Tab ou R | Gatilho esquerdo | Trocar |
-| Girar a câmera | Arrastar o mouse | Analógico direito | Arrastar o dedo |
+| Girar a câmera | Arrastar o mouse, ou Z e X | Analógico direito | Arrastar o dedo |
 | Oficina do Braço | O | Back | Botão Oficina |
 | Gráficos Alto / Médio / Leve | G | | Botão Gráficos |
 
 Se o computador não der conta, o jogo baixa os gráficos sozinho para ficar suave (e avisa na tela). Você também pode trocar para **Médio** ou **Leve** quando quiser.
 Se o herói ficar preso dentro de algum móvel, ele é solto sozinho no lugar livre mais perto.
+A câmera vai sozinha para trás do herói quando ele anda, procura um ângulo livre quando uma parede atrapalha
+e some com os móveis que ficam entre ela e o herói (eles voltam quando a câmera passa).
 
 ## O que tem na Fase 1
 
 - **Criação do herói:** nome, gênero, cor da pele, cabelo e roupa.
 - **Nível 1, A Carta Misteriosa:** ler a carta, abrir o pacote, ganhar o primeiro braço e derrubar as torres de blocos.
 - **Nível 2, Olhos no Escuro:** furtividade. Os Olhudos vigiam com um cone de luz no chão, as Aranhas de Meia atacam, e é preciso pegar 3 pilhas nos lugares altos.
-- **Nível 3, A Sombra Debaixo da Cama:** o chefe. Acenda as luzes para deixar a Sombra tonta, fuja do pisão e enfrente o Trovãozinho.
+- **Nível 3, A Sombra Debaixo da Cama:** o chefe 1, o medo do escuro. A Sombra é feita de blocos escuros que flutuam soltos,
+  com olhos quadrados acesos, e se desmancha quando leva um golpe. Acenda as luzes para deixá-la tonta, fuja do pisão e enfrente o Trovãozinho.
 - **Oficina do Braço:** pulo duplo, segundo braço, gancho, pegador (pegar e lançar brinquedos), coração extra e ímã de moedas.
 - Moedas, XP e nível do herói; pendurar e balançar numa trilha de 10 ganchos; escalar móveis (encoste e pule, ou aperte Usar quando aparecer "Escalar"); quicar na cama e no pufe.
 - **A Mestra:** depois do quarto, a gente descobre que a Mestra M. é a mamãe, engenheira e inventora dos braços.
@@ -58,6 +61,10 @@ Se o herói ficar preso dentro de algum móvel, ele é solto sozinho no lugar li
   **Impulso** (atravessar o fosso de espuma e derrubar a parede de caixas), **Lanterna** (iluminar os sensores da sala escura)
   e **Escudo** (devolver as bolinhas dos canhões de espuma). No fim, treino contra o **Robô R-0**.
   Na parede fica o **Mural das Mestras**, com mulheres incríveis da ciência, da medicina e do esporte.
+- **Chefe 2, A Torre do Vento:** o medo de altura. No terraço do prédio, à noite, a Mestra segura a corda de segurança
+  e o herói sobe a escada em espiral da torre. A **Vertigem**, uma nuvem de olhos rodando, sopra rajadas de vento
+  (agache para não escorregar). Acenda os 3 **Faróis da Coragem** no caminho para deixá-la tonta e ataque.
+  Se cair, a corda segura e o herói volta para o último degrau seguro. No topo, ele acende a luz da antena.
 
 ## Onde fica cada coisa (para mexer no jogo)
 
@@ -69,6 +76,7 @@ Se o herói ficar preso dentro de algum móvel, ele é solto sozinho no lugar li
 | `scripts/human.gd` | As pessoas realistas (herói e mamãe): pele, cabelo, roupa, animações |
 | `scripts/casa.gd` | A sala e o corredor da casa, e a cena da mamãe |
 | `scripts/lab.gd` | A fase bônus: o laboratório da Mestra, os poderes novos e o Robô R-0 |
+| `scripts/torre.gd` | O chefe 2: a Torre do Vento e a Vertigem (medo de altura) |
 | `scripts/mech_arm.gd` | Os braços mecânicos |
 | `scripts/olhudo.gd`, `aranha.gd`, `sombra.gd`, `trovao.gd` | Os medos (inimigos) |
 | `scripts/ui.gd` | Telas, botões, falas e os controles de toque |
@@ -94,5 +102,7 @@ O `tests/teste_escalar.tscn` joga com controle simulado: corre até cada móvel,
 (`MODO=pulo2`, `MODO=pulo` só com um pulo, ou `MODO=usar` parando na frente e apertando Usar).
 O `tests/teste_preso.tscn` solta o herói em milhares de pontos do quarto, da casa e do laboratório e avisa se ele ficar preso em algum lugar.
 O `tests/teste_bolsao.tscn` procura cantinhos do chão (atrás de móveis, entre móvel e parede) de onde não dá para sair.
+O `tests/teste_camera.tscn` anda pelo quarto, pela casa e pelo laboratório e mede quanto tempo a câmera fica colada no herói ou tapada por parede.
+O `tests/teste_torre.tscn` joga o chefe 2: sobe todos os degraus da torre, testa o vento e acende os faróis.
 (Rodam com `godot --headless --fixed-fps 60 res://tests/teste_escalar.tscn`; com `--fixed-fps 20` o teste fica parecido com um computador lento rodando o site.)
 O GitHub roda esse teste a cada mudança. Para rodar no seu computador, abra essa cena no Godot e aperte **F6**.

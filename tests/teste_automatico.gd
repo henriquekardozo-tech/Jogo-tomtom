@@ -1,5 +1,6 @@
 extends Node
 ## Teste automático: joga a fase inteira sozinho (sem ninguém no controle) e confere se nada quebra.
+## (quarto, casa, laboratório e o chefe 2 na Torre do Vento)
 ## Rodar:  godot --headless res://tests/teste_automatico.tscn
 
 var main: Node3D
@@ -37,7 +38,7 @@ var total := 0.0
 func _process(dt: float) -> void:
 	t += dt
 	total += dt
-	if total > 600.0:
+	if total > 800.0:
 		say("FALHOU  o teste demorou demais (parou no passo %d, fase '%s')" % [step, G.phase])
 		get_tree().quit(1)
 		return
@@ -131,6 +132,7 @@ func _process(dt: float) -> void:
 				main.player.reset_moves()
 				# escalar: encosta na escrivaninha (topo 1,2 m) e pula andando para ela
 				main.cam_yaw = 0.0
+				main.player.cam_yaw = 0.0     # (a câmera só passa o giro para o herói depois do passo dele)
 				main.player.global_position = Vector3(7.0, 0, -0.3)
 				main.test_move = Vector2(1, 0)
 				_next()
@@ -320,13 +322,71 @@ func _process(dt: float) -> void:
 					if main.player.shield_t <= 0.2:
 						main.player.pw_cd.escudo = 0.0
 						main.player.use_power()
-			if G.phase == "end" or t > 120.0:
+			if G.phase == "torre" or G.phase == "end" or t > 120.0:
 				check(L.stage == "fim", "venceu o Robô R-0")
 				check(L.done, "conversa final com a Mestra")
-				check(G.phase == "end", "fase 1 completa (com a fase bônus)")
-				say("moedas %d, nível %d, xp %d, poderes %s" % [G.coins, G.hero_lv, G.xp, str(G.powers)])
-				say("RESULTADO: " + ("TUDO CERTO" if ok else "TEM PROBLEMA"))
-				get_tree().quit(0 if ok else 1)
+				check(main.torre != null and G.phase == "torre", "foi para a Torre do Vento e a luta com a Vertigem começou")
+				if main.torre == null:
+					_fim()
+					return
+				tb = 0
+				tsub = 0
+				_next()
+		30:
+			# chefe 2: acende cada Farol da Coragem e acerta a Vertigem enquanto ela está tonta
+			var T = main.torre
+			G.hearts = G.max_hearts
+			main.player.invuln = 2.0
+			if tb < T.beacons.size():
+				var b: Dictionary = T.beacons[tb]
+				var p: Vector3 = T.plats[b.plat].pos
+				if tsub == 0:
+					main.player.reset_moves()
+					main.player.velocity = Vector3.ZERO
+					main.player.global_position = p.lerp(Vector3(b.pos.x, p.y, b.pos.z), 0.6) + Vector3(0, 0.03, 0)
+					T.best_i = -1
+					T.checkpoint = main.player.global_position
+					tsub = 1
+					t = 0.0
+				elif tsub == 1 and t > 0.3:
+					main.interact()
+					check(b.used and T.V.state == "tonta", "Farol da Coragem %d deixa a Vertigem tonta" % (tb + 1))
+					tsub = 2
+					t = 0.0
+				elif tsub == 2:
+					var vp: Vector3 = T.V.pos
+					var pp: Vector3 = main.player.global_position
+					main.player.yaw = atan2(vp.x - pp.x, vp.z - pp.z)
+					if fmod(t, 0.45) < dt:
+						main.attack()
+					if T.V.state != "tonta" or t > 8.0:
+						tb += 1
+						tsub = 0
+			elif tsub == 0:
+				check(T.stage == "topo", "Vertigem vencida com os 3 faróis")
+				var top: Dictionary = T.plats[T.plats.size() - 1]
+				main.player.reset_moves()
+				main.player.global_position = top.pos + Vector3(0, 0.03, 1.6)
+				T.best_i = -1
+				T.checkpoint = main.player.global_position
+				tsub = 1
+				t = 0.0
+			elif tsub == 1 and t > 0.6:
+				main.interact()
+				tsub = 2
+			elif tsub == 2 and (G.phase == "end" or t > 40.0):
+				check(G.phase == "end", "acendeu a luz da antena: fase 1 completa (com a fase bônus e o chefe 2)")
+				_fim()
+
+
+var tb := 0
+var tsub := 0
+
+
+func _fim() -> void:
+	say("moedas %d, nível %d, xp %d, poderes %s" % [G.coins, G.hero_lv, G.xp, str(G.powers)])
+	say("RESULTADO: " + ("TUDO CERTO" if ok else "TEM PROBLEMA"))
+	get_tree().quit(0 if ok else 1)
 
 
 var maxy := 0.0
