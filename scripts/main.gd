@@ -602,7 +602,8 @@ func _update_camera(dt: float) -> void:
 		cam_auto_p = 0.0
 		cam_auto_target = 0.0
 	var aspect := get_viewport().get_visible_rect().size.aspect()
-	var dist := 8.6 if aspect < 1.0 else 7.0
+	# celular deitado: tela pequena, a câmera chega mais perto para o herói não ficar minúsculo
+	var dist := 8.6 if aspect < 1.0 else (5.0 if G.phone else 7.0)
 	var tgt2 := Vector3(pp.x, pp.y + 1.75, pp.z)
 	if cam_focus != null:
 		var fp := cam_focus.global_position

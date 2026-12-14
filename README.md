@@ -23,6 +23,8 @@ Toda vez que o projeto muda na branch `main`, o GitHub monta sozinho uma versão
 
 Esse link abre no celular e dá para mandar no WhatsApp. O jogo é feito para o celular **deitado** (na horizontal):
 com o celular em pé aparece um aviso para virar a tela, e no primeiro toque o jogo tenta ir para a tela cheia deitada.
+No celular a câmera fica mais perto do herói e as letras, caixas de fala e janelas ficam maiores (o jogo mede o tamanho
+de verdade da tela); os botões de toque continuam do mesmo tamanho e somem enquanto uma fala espera o toque.
 
 > Só precisa fazer uma vez: no GitHub, vá em **Settings → Pages** e, em **Source**, escolha **GitHub Actions**.
 
@@ -131,5 +133,6 @@ O `tests/teste_bolsao.tscn` procura cantinhos do chão (atrás de móveis, entre
 O `tests/teste_camera.tscn` anda pelo quarto, pela casa, pelo laboratório e pela torre e mede quanto tempo a câmera fica colada no herói ou tapada por parede.
 O `tests/teste_torre.tscn` joga o chefe 2: sobe todos os degraus da torre, testa o vento, acende os faróis, atravessa a ponte das nuvens e vence a luta final.
 O `tests/teste_mestras.tscn` confere as 7 Cartas das Mestras: se dá para chegar em cada uma, se a resposta errada é recusada e se cada poder especial funciona.
+Com `CELULAR=1` o jogo finge ser um celular deitado (bom para tirar fotos de como fica no celular).
 (Rodam com `godot --headless --fixed-fps 60 res://tests/teste_escalar.tscn`; com `--fixed-fps 20` o teste fica parecido com um computador lento rodando o site.)
 O GitHub roda esse teste a cada mudança. Para rodar no seu computador, abra essa cena no Godot e aperte **F6**.
