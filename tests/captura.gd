@@ -259,6 +259,10 @@ func _ready() -> void:
 			main.snap_camera()],
 		["torre", func():
 			# chefe 2: subindo a Torre do Vento, a Vertigem voando ao lado
+			main.dq.clear()          # (a foto pula as falas do laboratório, que ainda estavam na fila)
+			main.d_cur = null
+			G.reading = false
+			main.ui.hide_dialog()
 			main.start_torre()
 			main.clear_talk()
 			main.timers.clear()

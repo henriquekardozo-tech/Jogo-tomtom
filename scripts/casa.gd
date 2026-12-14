@@ -530,7 +530,7 @@ func _update_walk(dt: float) -> void:
 ## Facho da lanterna: sai da lente e segue a mão, com um pouquinho de suavidade.
 func _update_torch(dt: float) -> void:
 	lantern_boost = maxf(0.0, lantern_boost - dt * 0.4)
-	var on := torch_on and lantern != null
+	var on := torch_on and lantern != null and lights_k <= 0.0     # com a luz da casa acesa ela desliga a lanterna
 	torch_spot.visible = on
 	lantern_light.visible = on
 	lens_m.emission_energy_multiplier = 6.0 if on else 0.0
