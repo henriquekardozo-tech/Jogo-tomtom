@@ -63,6 +63,10 @@ var snd_btn: Button
 var qual_btn: Button
 var toast_t := 0.0
 var ban_t := 0.0
+var touch_br: Control        # botões de toque do canto direito
+var view := Vector2(1280, 720)   # tamanho lógico da tela (o que os textos e botões "enxergam")
+var portrait := false
+var dlg_layout := ""         # para refazer a caixa de fala só quando muda (celular com botões na tela ou não)
 
 
 func _ready() -> void:
@@ -88,24 +92,83 @@ func _ready() -> void:
 	_on_resize()
 
 
-## Celular em pé (retrato): usa uma tela base mais estreita para os textos não ficarem minúsculos.
+## Ajusta a tela ao aparelho. Celular em pé (retrato): tela base estreita.
+## Celular deitado: tela base menor (520 a 720 de altura, pelo tamanho de verdade da tela),
+## então letras, caixas e botões ficam maiores; os botões de toque continuam do mesmo tamanho para o dedo.
 func _on_resize() -> void:
-	var win := get_tree().root.size
-	var portrait := win.y > win.x
-	var want := Vector2i(720, 1280) if portrait else Vector2i(1280, 720)
+	var win := Vector2(get_tree().root.size)
+	if win.x <= 0.0 or win.y <= 0.0:
+		return
+	portrait = win.y > win.x
+	var css := G.screen_css()
+	var short := minf(css.x, css.y)
+	G.phone = G.touch and short < 600.0
+	var base_h := 720
+	if G.phone and not portrait:
+		base_h = int(clampf(short * 1.35, 520.0, 720.0))
+	var want := Vector2i(720, 1280) if portrait else Vector2i(int(round(base_h * 16.0 / 9.0)), base_h)
 	if get_tree().root.content_scale_size != want:
 		get_tree().root.content_scale_size = want
-	var w := 680.0 if portrait else 1000.0
+	var k := minf(win.x / want.x, win.y / want.y)
+	view = win / k
+	# botões de toque: o mesmo tamanho de verdade que tinham antes (senão cobrem meia tela)
+	var ts := base_h / 720.0
+	if touch_br:
+		touch_br.scale = Vector2(ts, ts)
+		joy.pivot_offset = Vector2(0, 220)
+		joy.scale = Vector2(ts, ts)
+	dlg_layout = ""
+	_layout_dialog()
+	place(top_r, 1.0, 0.0, -460, 14 + (100 if portrait else 0), 445, 50)
+	if G.phone and not portrait:
+		# celular deitado: o objetivo fica numa faixa ao lado do coração/moedas, abaixo dos botões de cima,
+		# e a barra do chefe, o letreiro e os avisos descem um pouco para nada ficar em cima de nada
+		top_r.pivot_offset = Vector2(445, 0)
+		top_r.scale = Vector2(0.82, 0.82)
+		var x0 := 300.0
+		var ow := view.x - x0 - 20.0
+		place(obj_l, 0.0, 0.0, x0, 58, ow, 40)
+		place(boss_box, 0.0, 0.0, x0 + ow / 2.0 - 220.0, 122, 440, 50)
+		place(banner_box, 0.5, 0.5, -400, -90, 800, 140)
+		place(toast_l, 0.5, 0.5, -400, -10, 800, 40)
+		place(prompt_l, 0.5, 1.0, -330, -222, 660, 44)
+	else:
+		top_r.scale = Vector2.ONE
+		place(obj_l, 0.5, 0.0, -330, 70 + (110 if portrait else 0), 660, 40)
+		place(boss_box, 0.5, 0.0, -220, 110 + (120 if portrait else 0), 440, 50)
+		place(banner_box, 0.5, 0.5, -400, -190, 800, 140)
+		place(toast_l, 0.5, 0.5, -400, 60, 800, 40)
+		place(prompt_l, 0.5, 1.0, -330, -262 - (120 if portrait else 0), 660, 44)
+	if menu_panel:
+		menu_panel.position = Vector2(30, 560) if portrait else Vector2(24, 16)
+		menu_scroll.custom_minimum_size = Vector2(600, 640) if portrait else Vector2(500, minf(640.0, view.y - 80.0))
+		menu_panel.size = Vector2.ZERO
+
+
+## Caixa de fala: larga para ler bem. No celular, enquanto o herói anda (fala que passa sozinha),
+## ela fica entre o controle e os botões para não ficar embaixo deles.
+func _layout_dialog() -> void:
+	var with_btns := G.phone and touch_box != null and touch_box.visible and not portrait
+	var key := "%s_%d_%d" % [with_btns, int(view.x), int(portrait)]
+	if key == dlg_layout:
+		return
+	dlg_layout = key
+	var w := 680.0 if portrait else minf(1000.0, view.x - 40.0)
+	if with_btns:
+		var ts := touch_br.scale.x
+		w = minf(w, view.x - 2.0 * 330.0 * ts)
 	place(dlg, 0.5, 1.0, -w / 2, -24 - (120 if portrait else 0), w, 10)
 	dlg_text.custom_minimum_size = Vector2(w - 48, 0)
-	place(prompt_l, 0.5, 1.0, -330, -262 - (120 if portrait else 0), 660, 44)
-	place(obj_l, 0.5, 0.0, -330, 70 + (110 if portrait else 0), 660, 40)
-	place(boss_box, 0.5, 0.0, -220, 110 + (120 if portrait else 0), 440, 50)
-	place(top_r, 1.0, 0.0, -460, 14 + (100 if portrait else 0), 445, 50)
-	if menu_panel:
-		menu_panel.position = Vector2(30, 560) if portrait else Vector2(30, 24)
-		menu_scroll.custom_minimum_size = Vector2(600, 640) if portrait else Vector2(500, 640)
-		menu_panel.size = Vector2.ZERO
+
+
+## Janela maior que a tela (celular): encolhe só o necessário, sempre centralizada.
+func _fit(p: Control) -> void:
+	if p.size.x <= 0.0 or p.size.y <= 0.0:
+		return
+	var avail := view - Vector2(24, 24)
+	var k := minf(1.0, minf(avail.x / p.size.x, avail.y / p.size.y))
+	p.pivot_offset = p.size / 2.0
+	p.scale = Vector2(k, k)
 
 
 # ---------------------------------------------------------------- tema
@@ -498,6 +561,13 @@ func set_alarm(a: float) -> void:
 
 
 func _process(dt: float) -> void:
+	# celular: enquanto uma fala espera o toque, os botões somem (o toque em qualquer lugar passa a fala)
+	if hud_box.visible and G.touch:
+		touch_box.visible = not G.reading
+	_layout_dialog()
+	for k in modals:
+		if modals[k].wrap.visible:
+			_fit(modals[k].panel)
 	if dlg_more.text != "":
 		dlg_more.modulate.a = 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.006)
 	if toast_t > 0.0:
@@ -610,6 +680,7 @@ func _touch() -> void:
 	place(br, 1.0, 1.0, 0, 0, 0, 0)
 	br.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	touch_box.add_child(br)
+	touch_br = br
 	var tmp := touch_box
 	touch_box = br
 	var jb := _tb("Pular", Color("#2ecc71"), 62, Vector2(-170, -170), func(): G.main.jump_input())
@@ -758,13 +829,15 @@ func _modal(id: String) -> VBoxContainer:
 	wrap.add_child(dim)
 	var cc := CenterContainer.new()
 	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cc.grow_horizontal = Control.GROW_DIRECTION_BOTH     # janela maior que a tela cresce para os dois lados (continua no meio)
+	cc.grow_vertical = Control.GROW_DIRECTION_BOTH
 	wrap.add_child(cc)
 	var p := PanelContainer.new()
 	cc.add_child(p)
 	var v := VBoxContainer.new()
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	p.add_child(v)
-	modals[id] = {"wrap": wrap, "box": v}
+	modals[id] = {"wrap": wrap, "box": v, "panel": p}
 	return v
 
 

@@ -8,7 +8,7 @@ const WH := 6.0
 
 const LVXP := [0, 0, 40, 100, 180, 280, 400, 550, 720, 900, 1100]
 
-const VERSAO := "7 · 13/dez/2026"     # mude a cada atualização publicada
+const VERSAO := "8 · 14/dez/2026"     # mude a cada atualização publicada
 
 var hero := {
 	"name": "Tomtom",
@@ -59,6 +59,7 @@ const POWER_INFO := {
 var sneaking := false
 var quality := "alto"
 var touch := false
+var phone := false       # tela pequena de celular: câmera mais perto e letras maiores (calculado no ui.gd)
 var time := 0.0
 
 # referências preenchidas pelo main.gd
@@ -79,11 +80,27 @@ const COMBAT := ["stealth", "fight", "bonus", "torre"]
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	touch = DisplayServer.is_touchscreen_available() or OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")
+	if OS.get_environment("CELULAR") != "":
+		touch = true      # teste: finge ser um celular deitado
 	var cfg := ConfigFile.new()
 	if cfg.load("user://config.cfg") == OK:
 		quality = cfg.get_value("video", "quality", "medio" if touch else "alto")
 	else:
 		quality = "medio" if touch else "alto"
+
+
+## Tamanho da tela em "pixels de CSS": o tamanho que o olho e o dedo veem de verdade.
+## (Um celular deitado tem uns 360 a 430 de altura, não importa quantos pixels a tela tenha.)
+func screen_css() -> Vector2:
+	if OS.get_environment("CELULAR") != "":
+		return Vector2(844, 390)
+	if OS.has_feature("web"):
+		var w = JavaScriptBridge.eval("window.innerWidth", true)
+		var h = JavaScriptBridge.eval("window.innerHeight", true)
+		if w != null and h != null and float(w) > 0.0 and float(h) > 0.0:
+			return Vector2(float(w), float(h))
+	var win := Vector2(get_tree().root.size)
+	return win / maxf(1.0, DisplayServer.screen_get_scale())
 
 
 func save_quality() -> void:
