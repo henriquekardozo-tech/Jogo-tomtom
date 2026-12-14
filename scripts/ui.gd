@@ -38,6 +38,8 @@ var prompt_l: Label
 var dlg: PanelContainer
 var dlg_who: Label
 var dlg_text: Label
+var dlg_more: Label          # "toque para continuar", aparece quando a frase terminou de ser escrita
+var jump_btn: Control        # botão Pular do celular (segurar = gancho)
 var flash_r: ColorRect
 var alarm_r: TextureRect
 var vign: TextureRect
@@ -93,9 +95,10 @@ func _on_resize() -> void:
 	var want := Vector2i(720, 1280) if portrait else Vector2i(1280, 720)
 	if get_tree().root.content_scale_size != want:
 		get_tree().root.content_scale_size = want
-	var w := 680.0 if portrait else 760.0
-	place(dlg, 0.5, 1.0, -w / 2, -175 - (120 if portrait else 0), w, 110)
-	place(prompt_l, 0.5, 1.0, -300, -220 - (120 if portrait else 0), 600, 40)
+	var w := 680.0 if portrait else 1000.0
+	place(dlg, 0.5, 1.0, -w / 2, -24 - (120 if portrait else 0), w, 10)
+	dlg_text.custom_minimum_size = Vector2(w - 48, 0)
+	place(prompt_l, 0.5, 1.0, -330, -262 - (120 if portrait else 0), 660, 44)
 	place(obj_l, 0.5, 0.0, -330, 70 + (110 if portrait else 0), 660, 40)
 	place(boss_box, 0.5, 0.0, -220, 110 + (120 if portrait else 0), 440, 50)
 	place(top_r, 1.0, 0.0, -460, 14 + (100 if portrait else 0), 445, 50)
@@ -416,12 +419,13 @@ func _messages() -> void:
 	ban_big = L("", 64, YEL, true, 16)
 	ban_big.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_box.add_child(ban_big)
-	prompt_l = L("", 24, Color.WHITE, true, 8)
-	place(prompt_l, 0.5, 1.0, -300, -220, 600, 40)
+	prompt_l = L("", 26, Color.WHITE, true, 8)
+	place(prompt_l, 0.5, 1.0, -330, -262, 660, 44)
 	prompt_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(prompt_l)
+	# caixa de fala: letra grande (para ler com calma) e só passa com um toque/clique
 	dlg = PanelContainer.new()
-	place(dlg, 0.5, 1.0, -380, -175, 760, 110)
+	place(dlg, 0.5, 1.0, -500, -24, 1000, 10)
 	dlg.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	dlg.add_theme_stylebox_override("panel", _sb(Color(0.08, 0.05, 0.2, 0.92), 20, 3, CYAN, 20))
 	dlg.visible = false
@@ -429,15 +433,22 @@ func _messages() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 0)
 	dlg.add_child(v)
-	dlg_who = L("", 22, YEL, true)
+	dlg_who = L("", 30, YEL, true)
 	v.add_child(dlg_who)
-	dlg_text = L("", 24, Color.WHITE)
+	dlg_text = L("", 34, Color.WHITE)
 	dlg_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	dlg_text.custom_minimum_size = Vector2(700, 0)
+	dlg_text.custom_minimum_size = Vector2(952, 0)
+	# as letras aparecem uma a uma sem as palavras pularem de linha
+	dlg_text.visible_characters_behavior = TextServer.VC_CHARS_AFTER_SHAPING
 	v.add_child(dlg_text)
+	dlg_more = L("", 22, CYAN, true)
+	dlg_more.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	v.add_child(dlg_more)
+	dlg.mouse_filter = Control.MOUSE_FILTER_STOP
 	dlg.gui_input.connect(func(e: InputEvent):
-		if (e is InputEventMouseButton and e.pressed) or (e is InputEventScreenTouch and e.pressed):
-			G.main.next_line())
+		if (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT) or (e is InputEventScreenTouch and e.pressed):
+			G.main.advance_talk()
+			dlg.accept_event())
 
 
 func toast(t: String, dur := 1.8) -> void:
@@ -453,21 +464,33 @@ func banner(sm: String, big: String, dur := 2.6) -> void:
 	ban_t = dur
 
 
-func show_dialog(who: String, text: String) -> void:
+func show_dialog(who: String, text: String, typing := true) -> void:
 	dlg_who.text = who
 	dlg_text.text = text
+	dlg_text.visible_characters = 0 if typing else -1
+	dlg_more.text = ""
 	dlg.visible = true
+
+
+## Mostra (ou esconde) o aviso de "continuar" no canto da caixa de fala.
+func show_more(on: bool) -> void:
+	if not on:
+		dlg_more.text = ""
+		return
+	dlg_more.text = ("Toque para continuar  »" if G.touch else "Clique ou aperte Espaço para continuar  »")
 
 
 func hide_dialog() -> void:
 	dlg.visible = false
 
 
-func set_prompt(t: String) -> void:
-	if t == "":
+func set_prompt(t: String, hint := false) -> void:
+	if t == "" or dlg.visible:
 		prompt_l.text = ""
+	elif hint:
+		prompt_l.text = t
 	else:
-		prompt_l.text = ("Usar: " if G.touch else "[E] ") + t
+		prompt_l.text = ("Usar: " if G.touch else "[F] ") + t
 
 
 func set_alarm(a: float) -> void:
@@ -475,6 +498,8 @@ func set_alarm(a: float) -> void:
 
 
 func _process(dt: float) -> void:
+	if dlg_more.text != "":
+		dlg_more.modulate.a = 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.006)
 	if toast_t > 0.0:
 		toast_t -= dt
 		if toast_t <= 0.0:
@@ -587,8 +612,9 @@ func _touch() -> void:
 	touch_box.add_child(br)
 	var tmp := touch_box
 	touch_box = br
-	var jb := _tb("Pular", Color("#2ecc71"), 62, Vector2(-170, -170), func(): G.player.jump_press())
+	var jb := _tb("Pular", Color("#2ecc71"), 62, Vector2(-170, -170), func(): G.main.jump_input())
 	jb.cb_up = func(): pass
+	jump_btn = jb
 	_tb("Braço", PINK, 56, Vector2(-310, -140), func(): G.main.attack())
 	_tb("Usar", Color("#7b5cff"), 48, Vector2(-150, -300), func(): G.main.interact())
 	sneak_btn = _tb("Agachar", Color("#3a8bd8"), 44, Vector2(-290, -270), func(): G.main.toggle_sneak())
@@ -664,7 +690,7 @@ func _menu() -> void:
 	var go := B("Começar!", func(): start_pressed.emit(), YEL)
 	go.add_theme_font_size_override("font_size", 30)
 	v.add_child(go)
-	var help := L("WASD ou setas: andar · Espaço: pular\nE: usar, pegar e gancho · Clique ou J: braço mecânico\nShift ou C: agachar · Q: poder · Tab: trocar poder · O: oficina · G: gráficos\nArraste o mouse: girar a câmera · Controle de videogame também funciona\nNo celular aparecem botões na tela.", 16, Color("#d8d0ff"))
+	var help := L("WASD ou setas: andar · Espaço: pular (segure perto de um gancho para agarrar)\nF: usar e pegar · Clique ou J: braço mecânico\nShift ou C: agachar · Q: poder · Tab: trocar poder · O: oficina · G: gráficos\nArraste o mouse ou Z/X: girar a câmera · Enter ou clique: passar as falas · Controle de videogame também funciona\nNo celular aparecem botões na tela.", 16, Color("#d8d0ff"))
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help.custom_minimum_size = Vector2(460, 0)
 	v.add_child(help)
@@ -746,6 +772,25 @@ func show_modal(id: String, v := true) -> void:
 	modals[id].wrap.visible = v
 
 
+## Abre a Carta das Mestras: nome, história, pergunta e as respostas (embaralhadas) como botões.
+func show_quiz(c: Dictionary) -> void:
+	quiz_icon.text = c.icon
+	quiz_name.text = c.name
+	quiz_bio.text = c.bio
+	quiz_q.text = c.q
+	quiz_msg.text = ""
+	for ch in quiz_row.get_children():
+		ch.queue_free()
+	var order := range(c.opts.size())
+	order.shuffle()
+	for i in order:
+		var idx: int = i
+		var b := B(c.opts[i], func(): G.main.quiz_answer(idx), Color("#7b5cff"))
+		b.add_theme_font_size_override("font_size", 26)
+		quiz_row.add_child(b)
+	show_modal("quiz")
+
+
 func modal_open() -> bool:
 	for k in modals:
 		if modals[k].wrap.visible:
@@ -754,6 +799,12 @@ func modal_open() -> bool:
 
 
 var letter_name: Label
+var quiz_name: Label
+var quiz_bio: Label
+var quiz_q: Label
+var quiz_row: VBoxContainer
+var quiz_msg: Label
+var quiz_icon: Label
 var pow_title: Label
 var pow_name: Label
 var pow_text: Label
@@ -790,7 +841,7 @@ func _modals() -> void:
 			"Dentro do pacote está uma tecnologia que eu mesma construí. Ela vai crescer junto com você: mais braços, mais força, mais habilidades.",
 			"Hoje à noite os seus medos vão aparecer. Você não vai enfrentar isso sem ajuda: eu vou falar com você pelo rádio da mochila.",
 			"Coragem não é não ter medo. É sentir o medo e agir mesmo assim."]:
-		var l := _wrap_label(t, 21, INK, 520)
+		var l := _wrap_label(t, 24, INK, 600)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		pv.add_child(l)
 	var sig := L("Mestra M.", 22, INK, true)
@@ -805,16 +856,36 @@ func _modals() -> void:
 	pow_name = L("", 34, YEL, true, 10)
 	pow_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(pow_name)
-	pow_text = _wrap_label("", 22)
+	pow_text = _wrap_label("", 27, Color.WHITE, 700)
 	v.add_child(pow_text)
 	pow_btn = B("Vamos testar!", func(): G.main.power_ok())
 	v.add_child(pow_btn)
+	# Carta das Mestras: uma mulher incrível, um pouco da história dela e uma pergunta
+	v = _modal("quiz")
+	var qt := L("Carta das Mestras", 24, CYAN, true)
+	qt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(qt)
+	quiz_icon = L("", 22, Color("#d8d0ff"), true)
+	quiz_icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(quiz_icon)
+	quiz_name = L("", 38, YEL, true, 10)
+	quiz_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(quiz_name)
+	quiz_bio = _wrap_label("", 26, Color.WHITE, 780)
+	v.add_child(quiz_bio)
+	quiz_q = _wrap_label("", 27, CYAN, 780, true)
+	v.add_child(quiz_q)
+	quiz_row = VBoxContainer.new()
+	quiz_row.add_theme_constant_override("separation", 8)
+	v.add_child(quiz_row)
+	quiz_msg = _wrap_label("", 23, Color("#ffb3c7"), 780, true)
+	v.add_child(quiz_msg)
 	# nível completo
 	v = _modal("lvlcard")
 	lc_title = L("", 40, YEL, true, 12)
 	lc_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(lc_title)
-	lc_text = _wrap_label("", 22)
+	lc_text = _wrap_label("", 26, Color.WHITE, 680)
 	v.add_child(lc_text)
 	lc_coins = L("", 26, YEL, true)
 	lc_coins.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

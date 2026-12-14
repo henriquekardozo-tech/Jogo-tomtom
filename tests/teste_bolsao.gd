@@ -27,6 +27,7 @@ func _ready() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	main.perf_off = true
+	main.talk_auto = true     # teste: as falas passam sozinhas
 
 
 func _has_floor(p: Vector3) -> bool:

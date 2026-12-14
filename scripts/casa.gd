@@ -17,8 +17,15 @@ const FUSE := Vector3(OX - 4.8, 0, -14.2)
 
 var main: Node
 var mom: Human
-var lantern: Node3D
-var lantern_light: OmniLight3D
+var lantern: Node3D               # lanterna elétrica na mão da Mestra
+var lantern_light: OmniLight3D     # luz espalhada em volta dela
+var torch_spot: SpotLight3D        # o facho
+var torch_beam: MeshInstance3D     # o cone de luz que dá para ver no escuro
+var lens_m: StandardMaterial3D
+var torch_dir := Vector3.ZERO
+var torch_on := true
+var torch_w := 1.0                 # quanto ela segura a lanterna na frente (0 = mão livre)
+var torch_aim_t := Vector3(0.05, -0.5, 1.0)
 var house_lights: Array[OmniLight3D] = []
 var bulbs: Array[StandardMaterial3D] = []
 var shadows: Array = []        # sombrinhas no corredor
@@ -31,6 +38,8 @@ var done := false
 var path: Array[Vector3] = []
 var walk_cb := Callable()
 var walk_speed := 1.5
+var cur_spd := 0.0
+var move_yaw := 0.0
 var mom_pos := MOM_HOME
 var mom_yaw := PI / 2
 var mom_anim := "Idle_Lantern"
@@ -239,28 +248,72 @@ func _mom() -> void:
 	add_child(mom)
 	mom.setup("mom")
 	mom.set_look(G.skin_index(G.hero.skin), "ponytail01", G.hero.hair, "1")
+	mom.mestra_gear()
 	mom.position = MOM_HOME
 	mom.rotation.y = mom_yaw
 	mom.play("Idle_Lantern")
-	# lanterna na mão direita
-	var att := BoneAttachment3D.new()
-	att.bone_name = "RightHand"
-	mom.skel.add_child(att)
-	lantern = Node3D.new()
-	att.add_child(lantern)
-	lantern.scale = Vector3.ONE / Human.K
-	var lm := U.model(lantern, "Lantern_01", Vector3(0, -0.36, 0.05), 0.42)
-	lm.rotation.x = 0.0
+	mom.torch_hold = 1.0
+	mom.torch_aim = AIM_DOWN
+	# lanterna elétrica na mão direita: no osso da mão o eixo Y vai para os dedos e a palma fica no +Z
+	lantern = mom.attach_local("RightHand", Transform3D(Basis(), Vector3(0.0, 0.0, 0.03)))
+	var body_m := U.metal(Color("#2d3340"), 0.35)
+	var grip_m := U.mat(Color("#f2b632"), 0.55)
+	U.add(lantern, U.cyl(0.017, 0.017, 0.17, 14), body_m, Vector3(0, 0.07, 0), false)
+	for yy in [0.03, 0.06, 0.09]:
+		U.add(lantern, U.cyl(0.0185, 0.0185, 0.012, 14), grip_m, Vector3(0, yy, 0), false)
+	U.add(lantern, U.cyl(0.028, 0.019, 0.05, 16), body_m, Vector3(0, 0.178, 0), false)
+	lens_m = U.glow(Color("#fff3d6"), 6.0)
+	U.add(lantern, U.cyl(0.024, 0.024, 0.006, 16), lens_m, Vector3(0, 0.204, 0), false)
+	U.add(lantern, U.rbox(0.012, 0.02, 0.01), U.plastic(Color("#e8463a")), Vector3(0, 0.12, 0.018), false)
+	# luz: um facho firme (spot) + um pouco de luz espalhada em volta dela
 	lantern_light = OmniLight3D.new()
-	lantern_light.position = Vector3(0, -0.15, 0.05)
-	lantern_light.light_color = Color("#ffb766")
-	lantern_light.light_energy = 2.2
-	lantern_light.omni_range = 7.5
-	lantern_light.omni_attenuation = 1.4
-	lantern_light.shadow_enabled = false      # sombra da lanterna fazia recortes serrilhados nas paredes
-	lantern.add_child(lantern_light)
-	var flame := U.add(lantern, U.sph(0.04, 8, 6), U.glow(Color("#ffcf7a"), 6.0), Vector3(0, -0.2, 0.05))
-	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lantern_light.light_color = Color("#ffe2b8")
+	lantern_light.light_energy = 0.9
+	lantern_light.omni_range = 4.5
+	lantern_light.omni_attenuation = 1.6
+	lantern_light.shadow_enabled = false
+	add_child(lantern_light)
+	torch_spot = SpotLight3D.new()
+	torch_spot.light_color = Color("#fff1dc")
+	torch_spot.spot_range = 13.0
+	torch_spot.spot_angle = 24.0
+	torch_spot.spot_angle_attenuation = 1.4
+	torch_spot.spot_attenuation = 0.9
+	torch_spot.shadow_enabled = false      # sombra do facho fazia recortes serrilhados nas paredes
+	add_child(torch_spot)
+	torch_beam = U.add(torch_spot, U.cyl(0.03, BEAM_LEN * tan(deg_to_rad(20.0)), BEAM_LEN, 20), _beam_mat(), Vector3(0, 0, -BEAM_LEN / 2), false)
+	torch_beam.rotation.x = PI / 2
+	torch_beam.set_meta("nofade", true)
+
+
+const BEAM_LEN := 6.5
+const AIM_DOWN := Vector3(0.05, -0.55, 1.0)      # conversando: luz no chão, não no rosto de ninguém
+const AIM_WALK := Vector3(0.04, -0.32, 1.0)
+const AIM_UP := Vector3(0.0, 0.32, 1.0)          # enfrentando a sombra grande
+
+
+## Cone de luz suave: forte perto da lanterna, some na ponta e nas bordas.
+func _beam_mat() -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled, shadows_disabled;
+uniform vec4 col : source_color = vec4(1.0, 0.92, 0.75, 1.0);
+uniform float power = 0.45;
+uniform float len = 6.5;
+varying float t;
+void vertex() {
+	t = clamp(0.5 - VERTEX.y / len, 0.0, 1.0);
+}
+void fragment() {
+	float edge = pow(abs(dot(NORMAL, VIEW)), 0.9);
+	ALBEDO = col.rgb;
+	ALPHA = power * pow(1.0 - t, 1.7) * edge;
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("len", BEAM_LEN)
+	return m
 
 
 # ---------------------------------------------------------------- história
@@ -295,7 +348,8 @@ func talk() -> void:
 	main.marker_pts = []
 	main.ui.set_obj("")
 	_face_each_other()
-	mom.play("Idle_Talking")
+	mom.play("Idle_Talking", 0.4)
+	torch_aim_t = AIM_DOWN
 	var M := "Mamãe"
 	main.say(M, "Eu ouvi tudo pelo rádio da mochila. Você enfrentou a Sombra!", 3.4)
 	main.say("{n}", "Pelo rádio?! Então... a Mestra M. é VOCÊ?!", 3.0)
@@ -306,7 +360,6 @@ func talk() -> void:
 	main.say(M, "Quando eu tinha a sua idade, aquele corredor era o meu maior medo.", 3.6)
 	main.say(M, "Eu estudei, treinei e voltei lá todos os dias. Hoje o porão é o meu lugar favorito.", 4.2)
 	main.say(M, "Fique aqui e observe com atenção. Isso também é uma lição.", 3.4, func():
-		mom.play("Walk")
 		main.cam_focus = mom
 		_walk([Vector3(OX - 4.8, 0, -3.6), Vector3(OX - 4.8, 0, -7.4)], 2.0, _face_shadows))
 
@@ -314,7 +367,8 @@ func talk() -> void:
 ## No meio do corredor as sombrinhas se juntam numa sombra grande. Ela não recua.
 func _face_shadows() -> void:
 	mom_yaw = PI
-	mom.play("Idle_Torch", 0.4)
+	mom.play("Idle_Lantern", 0.4)
+	torch_aim_t = AIM_UP
 	gather = 0.001
 	Sfx.play("giggle")
 	main.shake = 0.3
@@ -322,18 +376,19 @@ func _face_shadows() -> void:
 	main.say("Mamãe", "Eu sei. Eu conheço cada canto deste corredor.", 3.0)
 	main.say("Mamãe", "Vocês são feitas de medo. O medo pode até falar comigo, mas quem decide sou eu.", 4.4, func():
 		mom.play("Spell_Simple_Idle", 0.3)
+		torch_aim_t = AIM_UP + Vector3(0, 0.12, 0)
 		lantern_boost = 1.0
 		Sfx.play("magic")
 		main.flash(Color("#ffe6b0"), 0.35)
 		dispel = 0.001)
 	main.say("Mamãe", "Podem ir. Aqui não é lugar de medo. É lugar de aprender.", 3.4, func():
-		mom.play("Walk")
 		_walk([Vector3(OX - 4.8, 0, -13.0)], 2.2, _fix_power))
 
 
 func _fix_power() -> void:
 	mom_yaw = PI
 	mom.play("Interact", 0.3)
+	torch_w = 0.0                     # mão livre para mexer no disjuntor (a luz vai junto)
 	main.say("Mamãe", "Disjuntor desarmado. Dois segundos.", 2.2)
 	main.after(1.0, func():
 		Sfx.play("door")
@@ -345,9 +400,10 @@ func _fix_power() -> void:
 		Sfx.play("win")
 		main.flash(Color("#fff3d6"), 0.4)
 		main.set_mood("casa_acesa")
+		torch_on = false                  # luz voltou: ela desliga a lanterna
+		Sfx.play("click")
 		mom.play("Idle_FoldArms", 0.3))
 	main.after(4.0, func():
-		mom.play("Walk")
 		_walk([Vector3(OX - 4.8, 0, -3.6), main.player.global_position + Vector3(-1.9, 0, -0.5)], 2.2, _back))
 
 
@@ -355,13 +411,13 @@ func _back() -> void:
 	main.cam_focus = null
 	_face_each_other()
 	mom.play("Idle_Talking", 0.4)
+	torch_aim_t = AIM_DOWN
 	var M := "Mamãe"
 	main.say("{n}", "Mãe, você nem tremeu! Como você faz isso?", 3.0)
 	main.say(M, "Eu sinto medo também. A diferença é que eu aprendi a pensar com calma: respirar, olhar e agir.", 4.6)
 	main.say(M, "Coragem não é não ter medo. É sentir o medo e agir mesmo assim.", 3.8)
 	main.say("{n}", "Você é incrível! Me ensina?", 2.4)
 	main.say(M, "É para isso que eu estou aqui. Vem comigo para o laboratório: tenho três poderes novos para os seus braços.", 4.6, func():
-		mom.play("Walk")
 		main.cam_focus = mom
 		_walk([Vector3(OX - 4.8, 0, -3.6), Vector3(OX - 4.8, 0, -13.0)], 2.4, func(): pass)
 		main.after(2.2, func():
@@ -385,34 +441,23 @@ func _walk(pts: Array, spd: float, cb: Callable) -> void:
 		path.append(p)
 	walk_speed = spd
 	walk_cb = cb
+	move_yaw = mom.rotation.y
+	if torch_on:
+		torch_w = 1.0
+		torch_aim_t = AIM_WALK
+	mom.play("Walk", 0.35)
 
 
 # ---------------------------------------------------------------- todo quadro
 func update(dt: float) -> void:
-	if path.size() > 0:
-		var tgt: Vector3 = path[0]
-		var d := Vector3(tgt.x - mom_pos.x, 0, tgt.z - mom_pos.z)
-		if d.length() < 0.08:
-			path.remove_at(0)
-			if path.is_empty():
-				var cb := walk_cb
-				walk_cb = Callable()
-				if cb.is_valid():
-					cb.call()
-		else:
-			var step := minf(d.length(), walk_speed * dt)
-			mom_pos += d.normalized() * step
-			mom_yaw = G.lerp_ang(mom_yaw, atan2(d.x, d.z), dt * 6.0)
-			mom.ap.speed_scale = walk_speed / 1.7
+	_update_walk(dt)
 	mom.position = mom_pos
 	mom.rotation.y = G.lerp_ang(mom.rotation.y, mom_yaw, minf(1.0, dt * 8.0))
 	mom.head_turn = 0.0
+	mom.torch_hold = move_toward(mom.torch_hold, torch_w, dt * 2.5)
+	mom.torch_aim = mom.torch_aim.lerp(torch_aim_t, minf(1.0, dt * 4.0))
 	mom.tick(dt)
-	# a lanterna da Mestra: firme (e brilha forte quando ela enfrenta as sombras)
-	lantern_boost = maxf(0.0, lantern_boost - dt * 0.4)
-	var fl := 0.95 + sin(G.time * 23.0) * 0.025 + sin(G.time * 7.3) * 0.025
-	lantern_light.light_energy = (2.8 + lantern_boost * 9.0) * fl
-	lantern_light.omni_range = 7.5 + lantern_boost * 5.0
+	_update_torch(dt)
 	# sombrinhas do corredor: se juntam numa sombra grande e somem com a luz dela
 	var meet := Vector3(OX - 4.8, 2.3, -10.8)
 	if gather > 0.0:
@@ -442,3 +487,66 @@ func update(dt: float) -> void:
 			house_lights[i].light_energy = 2.4 * lights_k * (1.0 if randf() > 0.06 or lights_k >= 1.0 else 0.3)
 			bulbs[i].emission_energy_multiplier = (4.0 if i == 0 else 1.6) * lights_k
 		gather = 1.0
+
+
+## Anda pelo caminho com começo e fim suaves: acelera, faz as curvas sem quina e freia antes de parar.
+func _update_walk(dt: float) -> void:
+	if path.is_empty():
+		return
+	var tgt: Vector3 = path[0]
+	var d := Vector3(tgt.x - mom_pos.x, 0, tgt.z - mom_pos.z)
+	var last := path.size() == 1
+	var left := d.length()
+	for i in range(1, path.size()):
+		left += Vector2(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z).length()
+	if (not last and d.length() < 0.7) or (last and d.length() < 0.05):
+		path.remove_at(0)
+		if path.is_empty():
+			cur_spd = 0.0
+			var cb := walk_cb
+			walk_cb = Callable()
+			if mom.cur_anim == "Walk":
+				mom.play("Idle_Lantern", 0.4)
+			if torch_on:
+				torch_aim_t = AIM_DOWN
+			if cb.is_valid():
+				cb.call()
+		return
+	var ang := atan2(d.x, d.z)
+	var diff := angle_difference(move_yaw, ang)
+	var turn := clampf(absf(diff) * 5.0, 1.5, 6.0)
+	move_yaw += clampf(diff, -turn * dt, turn * dt)
+	var want := minf(walk_speed, sqrt(2.0 * 2.0 * left) + 0.2)    # freia chegando
+	want *= clampf(cos(diff), 0.15, 1.0)                           # vira primeiro, depois anda
+	cur_spd = move_toward(cur_spd, want, dt * (2.8 if want > cur_spd else 6.0))
+	var dir := Vector3(sin(move_yaw), 0, cos(move_yaw))
+	if last and d.length() < 0.8:
+		dir = dir.lerp(d.normalized(), 0.75).normalized()
+	mom_pos += dir * minf(cur_spd * dt, d.length() + 0.02)
+	mom_yaw = move_yaw
+	mom.ap.speed_scale = maxf(0.4, cur_spd / 1.7)
+
+
+## Facho da lanterna: sai da lente e segue a mão, com um pouquinho de suavidade.
+func _update_torch(dt: float) -> void:
+	lantern_boost = maxf(0.0, lantern_boost - dt * 0.4)
+	var on := torch_on and lantern != null and lights_k <= 0.0     # com a luz da casa acesa ela desliga a lanterna
+	torch_spot.visible = on
+	lantern_light.visible = on
+	lens_m.emission_energy_multiplier = 6.0 if on else 0.0
+	if not on:
+		return
+	var hx := mom.bone_world("RightHand")
+	var fwd := hx.basis.y.normalized()
+	var lens := hx.origin + fwd * (0.21 * Human.K) + hx.basis.z.normalized() * (0.03 * Human.K)
+	torch_dir = fwd if torch_dir == Vector3.ZERO else torch_dir.slerp(fwd, minf(1.0, dt * 10.0)).normalized()
+	var up := Vector3.UP if absf(torch_dir.y) < 0.95 else Vector3.FORWARD
+	torch_spot.global_transform = Transform3D(Basis.looking_at(torch_dir, up), lens)
+	var fl := 0.97 + sin(G.time * 31.0) * 0.015 + sin(G.time * 9.3) * 0.015
+	torch_spot.light_energy = (5.5 + lantern_boost * 12.0) * fl
+	torch_spot.spot_range = 13.0 + lantern_boost * 4.0
+	torch_spot.spot_angle = 24.0 + lantern_boost * 12.0
+	torch_beam.scale = Vector3.ONE * (1.0 + lantern_boost * 0.5)
+	(torch_beam.material_override as ShaderMaterial).set_shader_parameter("power", 0.45 + lantern_boost * 0.35)
+	lantern_light.global_position = lens - torch_dir * 0.25 + Vector3(0, 0.15, 0)
+	lantern_light.light_energy = 0.9 + lantern_boost * 2.0

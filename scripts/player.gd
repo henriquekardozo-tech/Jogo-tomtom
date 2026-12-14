@@ -41,6 +41,9 @@ var walk_ph := 0.0
 var step_ph := 0
 var invuln := 0.0
 var move_in := Vector2.ZERO   # vem do teclado/joystick (x = direita, y = frente)
+var jump_hold := false        # o botão de pular está sendo segurado (segurar = gancho)
+var air_t := 0.0              # tempo no ar desde que saiu do chão
+var dizzy_t := 0.0            # tonto (nuvem tonta da Vertigem): anda devagar e a câmera balança
 var cam_yaw := 0.0
 
 # poderes novos dos braços (aprendidos no laboratório da Mestra)
@@ -205,7 +208,7 @@ func use_power() -> void:
 			Sfx.play("whoosh", 0.7)
 			G.main.burst(global_position + Vector3(0, 1.0, 0), Color("#7fe3ff"), 10, 3.0)
 		"luz":
-			light_t = 4.0
+			light_t = 8.0 if G.bonus_on("marie") else 4.0     # Brilho da Marie: dura o dobro
 			pw_cd.luz = 5.0
 			Sfx.play("magic")
 		"escudo":
@@ -356,10 +359,14 @@ func step(dt: float) -> void:
 
 func _update_walk(dt: float) -> void:
 	catch_cd -= dt
+	air_t = 0.0 if on_ground else air_t + dt
 	var m := input_dir()
 	var sneak_key: bool = Input.is_action_pressed("agachar") or G.main.sneak_toggle
 	G.sneaking = sneak_key and on_ground
 	var sp := 2.4 if G.sneaking else 4.8
+	if dizzy_t > 0.0:
+		dizzy_t -= dt
+		sp *= 0.5
 	var moving := m.length() > 0.1
 	if moving:
 		var target := atan2(m.x, m.y)
@@ -370,7 +377,7 @@ func _update_walk(dt: float) -> void:
 		_try_ledge(m.x, m.y)
 		if climb != null:
 			return
-	if _try_catch_ring():
+	if _try_catch_ring() or _try_zip_hold():
 		return
 	# pulo com tolerância (coyote + buffer) e pulo duplo
 	coyote -= dt
@@ -398,13 +405,18 @@ func _update_walk(dt: float) -> void:
 			jumps = 1
 			buffer = 0.0
 		elif G.owned("jump2") > 0 and jumps < 2:
-			vy = 7.6
+			vy = 10.4 if G.bonus_on("valentina") else 7.6     # Pulo da Valentina: bem mais alto
 			jumps = 2
 			buffer = 0.0
 			Sfx.play("boing")
 			G.main.burst(global_position + Vector3(0, 0.2, 0), Color("#3ee6e0"), 8, 2.0)
 	var pre_vy := vy
 	vy -= GRAV * dt
+	# Asas da Amelia: segurando o pulo no ar (sem gancho por perto), cai devagar planando
+	var glide: bool = G.bonus_on("amelia") and jump_hold and not on_ground and air_t > 0.3 and vy < -2.2 and G.can_act()
+	if glide:
+		vy = maxf(vy, -2.2)
+	_show_wings(glide)
 	velocity = Vector3(m.x * sp, vy, m.y * sp) + knock + Vector3(mom.x, 0, mom.z)
 	if dash_t > 0.0:
 		# Impulso: o braço empurra o herói para a frente, rápido e reto
@@ -709,7 +721,7 @@ func start_hang(r: Dictionary, vx: float, vz: float) -> void:
 	armh.reach = rp
 	Sfx.tone(900, 1400, 0.08, "sq", 0.04)
 	G.main.burst(rp, Color("#ffd23f"), 6, 1.5)
-	G.main.once_say("hangTip", "Mestra M.", "Pendurado! Use o direcional para balançar. Pular solta e voa longe. Usar pula para outro gancho perto.", 5.0)
+	G.main.once_say("hangTip", "Mestra M.", "Pendurado! Use o direcional para balançar. Aperte Pular para soltar e voar longe. Se continuar SEGURANDO o Pular, o braço pega o próximo gancho.", 5.0)
 
 
 func release_hang(jump: bool) -> void:
@@ -802,8 +814,9 @@ func _update_hang(dt: float) -> void:
 		release_hang(true)
 
 
+## Segurando o pulo, no ar, perto de um gancho: o braço agarra.
 func _try_catch_ring() -> bool:
-	if G.owned("hook") == 0 or not G.has_arm or on_ground or catch_cd > 0.0 or vy > 3.0:
+	if not jump_hold or G.owned("hook") == 0 or not G.has_arm or on_ground or catch_cd > 0.0 or vy > 3.0:
 		return false
 	for r in G.main.rings:
 		if r == last_ring and catch_cd > -0.8:
@@ -819,6 +832,64 @@ func _try_catch_ring() -> bool:
 	return false
 
 
+## Segurando o pulo no ar, com um gancho ao alcance: o braço dispara e puxa até ele.
+## Acabou de soltar de um gancho e continua segurando: vai para o próximo da trilha.
+func _try_zip_hold() -> bool:
+	if not jump_hold or G.owned("hook") == 0 or not G.has_arm or on_ground or not G.can_act():
+		return false
+	if air_t < 0.2 or vy > 2.5 or catch_cd > 0.0:
+		return false
+	var r = ring_in_reach()
+	if r == null:
+		return false
+	start_zip(r)
+	return true
+
+
+## O gancho que o braço alcança agora (ou null): o próximo da trilha se acabou de soltar de um,
+## senão o mais perto que está acima do herói.
+func ring_in_reach():
+	var p := global_position
+	if last_ring != null and catch_cd > -1.0:
+		var n = next_ring_from(last_ring, 5.6)
+		if n != null:
+			return n
+	var best = null
+	var bd := 99.0
+	for r in G.main.rings:
+		if r == last_ring and catch_cd > -0.8:
+			continue
+		var rp: Vector3 = r.pos
+		var d := Vector2(rp.x - p.x, rp.z - p.z).length()
+		var reach := 4.8 + (2.0 if G.bonus_on("katherine") else 0.0)
+		if d < reach and rp.y > p.y + 1.0 and rp.y < p.y + 6.5 and d < bd:
+			bd = d
+			best = r
+	return best
+
+
+var wings: Node3D
+
+
+func _show_wings(on: bool) -> void:
+	if not on and wings == null:
+		return
+	if wings == null:
+		wings = Node3D.new()
+		backpack.add_child(wings)
+		wings.position = Vector3(0, 0.15, -0.12)
+		var wm := U.plastic(Color("#e8f6ff"))
+		var edge := U.glow(Color("#7fe3ff"), 1.6)
+		for s in [-1, 1]:
+			var w := U.add(wings, U.rbox(0.9, 0.05, 0.36), wm, Vector3(s * 0.55, 0, 0), false)
+			w.rotation.z = s * 0.12
+			var e := U.add(w, U.rbox(0.9, 0.02, 0.06), edge, Vector3(0, 0.03, -0.16), false)
+			e.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wings.visible = on
+	if on:
+		wings.rotation.z = sin(G.time * 6.0) * 0.06
+
+
 func reset_moves() -> void:
 	knock = Vector3.ZERO
 	zip = null
@@ -831,6 +902,7 @@ func reset_moves() -> void:
 	dash_t = 0.0
 	light_t = 0.0
 	shield_t = 0.0
+	dizzy_t = 0.0
 	safe_pos = Vector3.ZERO
 	embed_t = 0.0
 	stuck_t = 0.0

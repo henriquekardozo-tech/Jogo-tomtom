@@ -14,6 +14,7 @@ func _ready() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	main.perf_off = true      # teste: não muda os gráficos sozinho
+	main.talk_auto = true     # teste: as falas passam sozinhas
 
 
 func say(s: String) -> void:
@@ -110,20 +111,24 @@ func _process(dt: float) -> void:
 				check(G.phase == "stealth", "nível 2 começou (furtividade)")
 				_next()
 		9:
-			# testa gancho: pendura, balança e pula para outro gancho
+			# testa gancho: pula e SEGURA o pulo perto de um gancho -> o braço agarra
+			main.player.reset_moves()
 			main.player.global_position = Vector3(-0.5, 0, 4.5)
-			main.player.start_zip(main.rings[0])
+			main.test_jump_hold = true
+			main.player.jump_press()
 			_next()
 		10:
-			if t > 1.2:
-				check(main.player.hang != null, "pendurado no gancho")
+			if t > 1.6:
+				check(main.player.hang != null, "pulando e segurando o pulo, o braço agarrou o gancho")
 				var it2 = main.nearest_inter()
-				check(it2 != null and it2.label.begins_with("Pular para"), "pode pular para o próximo gancho")
-				main.interact()
+				check(it2 != null and it2.get("hint", false), "dica de como soltar e pegar o próximo gancho")
+				first_ring = main.player.hang.ring if main.player.hang != null else null
+				main.player.jump_press()      # solta, mas continua segurando
 				_next()
 		11:
-			if t > 1.5:
-				check(main.player.hang != null, "pegou o próximo gancho")
+			if t > 1.8:
+				check(main.player.hang != null and main.player.hang.ring != first_ring, "continuou segurando e pegou o próximo gancho")
+				main.test_jump_hold = false
 				main.player.jump_press()
 				_next()
 		12:
@@ -362,13 +367,42 @@ func _process(dt: float) -> void:
 					if T.V.state != "tonta" or t > 8.0:
 						tb += 1
 						tsub = 0
-			elif tsub == 0:
-				check(T.stage == "topo", "Vertigem vencida com os 3 faróis")
-				var top: Dictionary = T.plats[T.plats.size() - 1]
+			elif tsub == 0 and not tdone:
+				check(T.stage == "ponte", "com os 3 faróis a Vertigem foge e aparece a Ponte das Nuvens")
+				# vai para o topo da torre (a ponte é testada no teste_torre): começa a luta final
 				main.player.reset_moves()
-				main.player.global_position = top.pos + Vector3(0, 0.03, 1.6)
-				T.best_i = -1
-				T.checkpoint = main.player.global_position
+				main.player.global_position = T.deck.pos + Vector3(0.9, 0.03, 0.9)
+				T.best_i = 9
+				tsub = 5
+				t = 0.0
+			elif tsub == 5:
+				var pl = main.player
+				pl.invuln = 9.0
+				pl.shield_t = maxf(pl.shield_t, 0.5)
+				T.puff_cd = 99.0
+				var dp: Vector3 = T.deck.pos
+				if pl.global_position.distance_to(dp) > 3.5:
+					pl.reset_moves()
+					pl.global_position = dp + Vector3(0.9, 0.03, 0.9)
+				if T.V.state == "cansada":
+					var vp: Vector3 = T.V.pos
+					var tgt := Vector3(vp.x, dp.y + 0.03, vp.z) - Vector3(vp.x - dp.x, 0, vp.z - dp.z).normalized() * 1.6
+					if pl.global_position.distance_to(tgt) > 0.6:
+						pl.reset_moves()
+						pl.global_position = tgt
+					pl.yaw = atan2(vp.x - pl.global_position.x, vp.z - pl.global_position.z)
+					if fmod(t, 0.45) < dt:
+						main.attack()
+				if T.stage == "topo" or t > 90.0:
+					check(T.stage == "topo", "venceu a Vertigem no topo da torre")
+					tsub = 0
+					tb = 99
+					tdone = true
+					t = 0.0
+			elif tdone and tsub == 0:
+				main.player.reset_moves()
+				main.player.global_position = T.deck.pos + Vector3(0.7, 0.03, 0.9)
+				T.best_i = 9
 				tsub = 1
 				t = 0.0
 			elif tsub == 1 and t > 0.6:
@@ -380,6 +414,8 @@ func _process(dt: float) -> void:
 
 
 var tb := 0
+var tdone := false
+var first_ring = null
 var tsub := 0
 
 

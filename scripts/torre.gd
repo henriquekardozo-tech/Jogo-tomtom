@@ -4,6 +4,10 @@ extends Node3D
 ## A Vertigem, um redemoinho de vento com olhos de espiral, sopra rajadas para derrubar o herói.
 ## Subindo a torre, ele acende 3 Faróis da Coragem: a luz deixa a Vertigem tonta e aí o braço acerta.
 ## A Mestra M. fica lá embaixo segurando a corda de segurança e dá conselhos.
+## Depois dos faróis a Vertigem foge para o alto: o herói atravessa a PONTE DAS NUVENS
+## (algumas nuvens são de mentira: a Lanterna mostra quais) e, no TOPO da torre, enfrenta a
+## Vertigem de novo: ela sopra mais forte e joga NUVENS TONTAS (o Escudo bloqueia). Quando
+## ela cansa de soprar, desce tonta e o braço acerta.
 
 const TX := -200.0          # a torre fica longe do resto (só ela é desenhada quando a gente está lá)
 const ROOF := 11.0          # metade do tamanho do terraço
@@ -13,6 +17,9 @@ const STEPS := [0.95, 0.95, 1.15, 0.95, 1.2, 0.95, 1.25, 1.0, 1.15]   # quanto a
 const BEACON_AT := [2, 5, 8]
 const ENTRY := Vector3(TX + 6.0, 0.0, 6.5)
 const HP := 6
+const HP2 := 3              # golpes para vencer a Vertigem lá no topo
+const DECK_HALF := 2.0      # metade do tamanho do topo da torre
+const CLOUD_HALF := 0.8
 
 var main: Node
 var plats: Array = []       # {c, pos (centro do topo), i}
@@ -35,6 +42,12 @@ var wind: GPUParticles3D
 var moon: DirectionalLight3D
 var done := false
 var lit_count := 0
+var deck := {}              # o topo da torre: {c, pos}
+var clouds: Array = []      # nuvens da ponte: {c, pos, real, n, m, gone, t, seen, row}
+var puffs: Array = []       # nuvens tontas que a Vertigem joga: {n, pos, vel, t}
+var gusts_done := 0         # rajadas que ela já soprou no topo (3 = cansou)
+var puff_cd := 2.0
+var light_hint := false
 
 
 func build(m: Node) -> void:
@@ -43,6 +56,7 @@ func build(m: Node) -> void:
 	_sky()
 	_roof()
 	_tower()
+	_ponte()
 	_city()
 	_vertigem()
 	_mom()
@@ -175,6 +189,20 @@ func _tower() -> void:
 	top_light.light_energy = 0.0
 	top_light.omni_range = 16.0
 	add_child(top_light)
+	# o topo da torre: uma plataforma em cima da coluna, em volta do mastro da antena
+	var deck_top := top_y + 0.25
+	var dc := _solid(-DECK_HALF, DECK_HALF, -DECK_HALF, DECK_HALF, top_y, deck_top, {"name": "topo"})
+	_solid(-0.18, 0.18, -0.18, 0.18, deck_top, deck_top + 3.0, {"name": "mastro", "noclimb": true})
+	_box(Vector3(TX, top_y + 0.125, 0), Vector3(DECK_HALF * 2, 0.25, DECK_HALF * 2), grate)
+	for e in 4:
+		var ea := e * PI / 2.0
+		_box(Vector3(TX + sin(ea) * (DECK_HALF - 0.05), deck_top + 0.005, cos(ea) * (DECK_HALF - 0.05)), Vector3(DECK_HALF * 2 if e % 2 == 0 else 0.1, 0.02, 0.1 if e % 2 == 0 else DECK_HALF * 2), stripe, false)
+	for cx in [-1, 1]:
+		for cz in [-1, 1]:
+			# postinhos com luz vermelha nos cantos (sem grade: a corda da Mestra é a proteção)
+			_box(Vector3(TX + cx * (DECK_HALF - 0.12), deck_top + 0.3, cz * (DECK_HALF - 0.12)), Vector3(0.1, 0.6, 0.1), red)
+			U.add(self, U.sph(0.08, 8, 6), U.glow(Color("#ff4b3a"), 2.5), Vector3(TX + cx * (DECK_HALF - 0.12), deck_top + 0.64, cz * (DECK_HALF - 0.12)), false)
+	deck = {"c": dc, "pos": Vector3(TX, deck_top, 0)}
 	# plataformas em espiral (com faixa amarela de cuidado na beirada)
 	var ang := 0.4
 	for i in STEPS.size() + 1:
@@ -203,6 +231,47 @@ func _tower() -> void:
 			_beacon(i, Vector3(TX + sin(ang) * (r + 0.75), h, cos(ang) * (r + 0.75)))
 		if not last:
 			ang += STEPS[i]
+
+
+## A PONTE DAS NUVENS: do último andar até o topo. As nuvens de verdade sobem em espiral;
+## as de mentira parecem mais perto (e somem quando a gente pisa).
+func _ponte() -> void:
+	var top_h: float = plats[plats.size() - 1].pos.y
+	var a0 := -1.5
+	var rr := 3.9
+	for k in 3:
+		var h := top_h + 1.15 * (k + 1)
+		var a := a0 + k * 0.75
+		_cloud(Vector3(TX + sin(a) * rr, h, cos(a) * rr), true, k)
+		# a de mentira: no meio do caminho, mais para fora (parece um atalho)
+		var fa := a - 0.6 if k == 0 else a - 0.375
+		var fr := 4.3 if k == 0 else 5.4
+		_cloud(Vector3(TX + sin(fa) * fr, h, cos(fa) * fr), false, k)
+
+
+func _cloud(p: Vector3, real: bool, row: int) -> void:
+	var c := _solid(p.x - TX - CLOUD_HALF, p.x - TX + CLOUD_HALF, p.z - CLOUD_HALF, p.z + CLOUD_HALF, p.y - 0.4, p.y, {"name": "nuvem", "off": true})
+	(c.body.get_child(0) as CollisionShape3D).disabled = true
+	var m := U.mat(Color("#f4f7ff"), 0.95)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.emission_enabled = true
+	m.emission = Color("#bcd2ff")
+	m.emission_energy_multiplier = 0.3
+	m.rim_enabled = true
+	m.rim = 0.6
+	var n := Node3D.new()
+	n.position = p + Vector3(0, -0.22, 0)
+	add_child(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = row * 7 + (1 if real else 2)
+	for i in 6:
+		var a := i / 6.0 * TAU
+		var pf := U.add(n, U.sph(rng.randf_range(0.38, 0.5), 14, 10), m, Vector3(cos(a) * 0.55, rng.randf_range(-0.05, 0.1), sin(a) * 0.55), false)
+		pf.scale.y = 0.6
+	var mid := U.add(n, U.sph(0.62, 16, 12), m, Vector3(0, 0.05, 0), false)
+	mid.scale.y = 0.55
+	n.visible = false
+	clouds.append({"c": c, "pos": p, "real": real, "n": n, "m": m, "gone": 0.0, "t": 0.0, "seen": false, "row": row})
 
 
 func _beacon(plat_i: int, p: Vector3) -> void:
@@ -362,7 +431,7 @@ func _vertigem() -> void:
 	n.scale = Vector3.ONE * 1.5
 	n.visible = false
 	V = {"n": n, "body": body, "face": face, "eyes": eyes, "bands": bands, "stars": stars, "pos": Vector3(TX + 8, 6, 0), "state": "off",
-		"hp": HP, "t": 0.0, "stun": 0.0, "ang": 0.0, "hit_cd": 0.0, "need": HP}
+		"hp": HP, "t": 0.0, "stun": 0.0, "ang": 0.0, "hit_cd": 0.0, "need": HP, "hp2": HP2, "stun_pos": Vector3.ZERO}
 
 
 func _mom() -> void:
@@ -370,6 +439,7 @@ func _mom() -> void:
 	add_child(mom)
 	mom.setup("mom")
 	mom.set_look(G.skin_index(G.hero.skin), "ponytail01", G.hero.hair, "1")
+	mom.mestra_gear()
 	mom_pos = Vector3(TX + 3.0, 0.0, 3.4)
 	mom.position = mom_pos
 	mom.play("Idle_FoldArms")
@@ -469,9 +539,15 @@ func _objective() -> void:
 			if not b.used:
 				main.marker_pts.append(b.pos + Vector3(0, 2.2, 0))
 				break
+	elif stage == "ponte":
+		main.ui.set_obj("Atravesse a Ponte das Nuvens (a Lanterna mostra as falsas)")
+		main.marker_pts = [deck.pos + Vector3(0, 2.4, 0)]
+	elif stage == "final":
+		main.ui.set_obj("Bloqueie com o Escudo (Q) e acerte a Vertigem quando ela cansar")
+		main.marker_pts = []
 	elif stage == "topo":
-		main.ui.set_obj("Suba até o topo e acenda a luz da antena")
-		main.marker_pts = [plats[plats.size() - 1].pos + Vector3(0, 2.4, 1.6)]
+		main.ui.set_obj("Acenda a luz da antena, no topo da torre")
+		main.marker_pts = [deck.pos + Vector3(0, 2.4, 1.0)]
 
 
 func _light_beacon(b: Dictionary) -> void:
@@ -517,13 +593,37 @@ func _back_to_checkpoint() -> void:
 # ---------------------------------------------------------------- combate
 func targets() -> Array:
 	var t: Array = []
-	if V.state == "tonta":
+	if V.state == "tonta" or V.state == "cansada":
 		var p: Vector3 = V.pos
 		t.append({"kind": "torre", "what": "vertigem", "pos": p, "r": 1.4, "y": p.y})
+	for f in puffs:
+		var fp: Vector3 = f.pos
+		t.append({"kind": "torre", "what": "puff", "ref": f, "pos": fp, "r": 0.5, "y": fp.y})
 	return t
 
 
-func hit(_t: Dictionary, dmg: int, _thrown: bool) -> void:
+func hit(t: Dictionary, dmg: int, _thrown: bool) -> void:
+	if t.get("what", "") == "puff":
+		_pop_puff(t.ref, true)
+		return
+	if V.state == "cansada" and V.hit_cd <= 0.0:
+		# lá no topo: cada golpe enquanto ela está cansada conta um
+		V.hp2 = maxi(0, int(V.hp2) - 1)
+		V.hit_cd = 0.6
+		Sfx.play("hit")
+		main.shake = 0.25
+		main.burst(V.pos, Color("#cfe6ff"), 16, 4.0)
+		main.ui.set_boss(float(V.hp2) / HP2)
+		if V.hp2 <= 0:
+			_vertigem_done()
+		else:
+			V.state = "ronda"
+			(V.stars as Node3D).visible = false
+			gusts_done = 0
+			gust = {}
+			gust_cd = 2.5
+			main.say("Vertigem", ["Ai! Mas eu ainda tenho muito vento!", "Uuuh... você está ficando bom nisso!"][int(V.hp2) % 2], 2.6)
+		return
 	if V.state != "tonta" or V.hit_cd > 0.0:
 		return
 	V.hp = maxi(0, V.hp - dmg)
@@ -533,7 +633,7 @@ func hit(_t: Dictionary, dmg: int, _thrown: bool) -> void:
 	main.burst(V.pos, Color("#cfe6ff"), 12, 4.0)
 	main.ui.set_boss(float(V.hp) / HP)
 	if V.hp <= 0:
-		_vertigem_done()
+		_start_ponte()
 	elif V.hp <= V.need:
 		# levou o bastante: foge lá para cima
 		V.state = "voa"
@@ -542,6 +642,44 @@ func hit(_t: Dictionary, dmg: int, _thrown: bool) -> void:
 		gust_cd = 5.0
 		Sfx.play("whoosh")
 		main.say("Vertigem", "Uuuh! Mas eu fico mais forte lá no alto!", 2.6)
+
+
+## Os 3 faróis acenderam: ela foge para o alto e a Ponte das Nuvens aparece.
+func _start_ponte() -> void:
+	stage = "ponte"
+	V.state = "alto"
+	V.stun = 0.0
+	(V.stars as Node3D).visible = false
+	gust = {}
+	wind.emitting = false
+	main.ui.set_boss(1.0)
+	Sfx.play("whoosh")
+	main.flash(Color("#cfe6ff"), 0.3)
+	for cl in clouds:
+		(cl.n as Node3D).visible = true
+		cl.c.off = false
+		(cl.c.body.get_child(0) as CollisionShape3D).set_deferred("disabled", false)
+	main.say("Vertigem", "Uuuh! Os faróis doem! Mas lá no topo eu sou mais forte!", 3.0)
+	main.say("Vertigem", "Quer subir? Então atravesse a minha Ponte das Nuvens... se souber quais são de verdade! Hihihi!", 4.0)
+	main.say("Mestra", "Calma. Algumas nuvens são de mentira. A sua Lanterna (Q) mostra a verdade: o que é de mentira some na luz.", 5.0)
+	main.say("Mestra", "E se cair, eu seguro a corda. Pense antes de pular.", 3.2)
+	_objective()
+
+
+## Chegou ao topo: a luta final, com vento mais forte e nuvens tontas.
+func _start_final() -> void:
+	stage = "final"
+	V.state = "ronda"
+	V.hp2 = HP2
+	gusts_done = 0
+	gust = {}
+	gust_cd = 3.0
+	puff_cd = 2.5
+	main.ui.set_boss(1.0)
+	(main.ui.boss_box.get_child(0) as Label).text = "A VERTIGEM (NO TOPO)"
+	main.say("Vertigem", "Você chegou ao MEU topo?! Agora eu vou soprar com tudo e deixar você tonto!", 3.6)
+	main.say("Mestra", "Use o Escudo (Q, troque com Tab) quando ela soprar ou jogar as nuvens tontas. Quando ela cansar, ela desce: aí é a sua vez!", 5.4)
+	_objective()
 
 
 func _vertigem_done() -> void:
@@ -558,12 +696,15 @@ func _vertigem_done() -> void:
 	(main.ui.boss_box.get_child(0) as Label).text = "A SOMBRA"
 	var p: Vector3 = V.pos
 	for i in 10:
-		main.spawn_coin(p.x + randf_range(-1.0, 1.0), plats[8].pos.y, p.z + randf_range(-1.0, 1.0), true)
+		var a := i / 10.0 * TAU
+		main.spawn_coin(TX + cos(a) * 1.4, deck.pos.y, sin(a) * 1.4, false)
+	for f in puffs.duplicate():
+		_pop_puff(f, false)
 	main.say("Vertigem", "Uuuh... eu não sumo, viu? Eu só fico pequenininha... para lembrar você de ter cuidado.", 4.2)
 	main.say("Mestra", "Viu? O medo de altura não some de vez. Ele vira cuidado. E cuidado é coisa de gente corajosa.", 4.6)
-	main.say("Mestra", "Agora suba até o topo e acenda a luz da antena!", 3.0)
+	main.say("Mestra", "Agora acenda a luz da antena, aí no topo!", 3.0)
 	_objective()
-	main.inter.append({"pos": plats[plats.size() - 1].pos + Vector3(0, 0, 1.6), "r": 2.6, "label": "Acender a luz da antena", "can": func(): return stage == "topo" and G.phase == "torre", "act": _finish})
+	main.inter.append({"pos": deck.pos + Vector3(0, 0, 0.9), "r": 2.2, "label": "Acender a luz da antena", "can": func(): return stage == "topo" and G.phase == "torre", "act": _finish})
 
 
 func _finish() -> void:
@@ -578,8 +719,8 @@ func _finish() -> void:
 	main.add_xp(40)
 	# a Mestra sobe pela escada interna da torre e vem ver a vista
 	main.after(1.2, func():
-		var p: Vector3 = plats[plats.size() - 1].pos
-		mom_pos = p + Vector3(1.3, 0, -1.3)
+		var p: Vector3 = deck.pos
+		mom_pos = p + Vector3(1.1, 0, -1.1)
 		mom.position = mom_pos
 		mom.play("Idle_Talking", 0.3)
 		main.ui.flash(Color.BLACK, 0.5)
@@ -595,7 +736,10 @@ func _finish() -> void:
 # ---------------------------------------------------------------- todo quadro
 func update(dt: float) -> void:
 	if not visible:
+		main.cam_orbit = Vector3.INF
 		return
+	var climbing: bool = G.phase == "torre" and stage in ["subida", "ponte"] and main.player.global_position.y > 0.9
+	main.cam_orbit = Vector3(TX, 0, 0) if climbing else Vector3.INF
 	hint_t -= dt
 	_update_vertigem(dt)
 	_update_beacons(dt)
@@ -618,6 +762,15 @@ func update(dt: float) -> void:
 				if p.i == 3 and hint_t <= 0.0:
 					hint_t = 6.0
 					main.say("Mestra", "Muito bem. Não olhe para baixo: olhe para a próxima plataforma.", 3.4)
+		# nuvens de verdade e o topo também guardam o lugar
+		for cl in clouds:
+			var cc: Dictionary = cl.c
+			if cl.real and not cc.off and _on_box(pp, cc) and (cl.pos as Vector3).y > checkpoint.y + 0.1:
+				checkpoint = cl.pos + Vector3(0, 0.03, 0)
+		if not deck.is_empty() and _on_box(pp, deck.c) and checkpoint.y < deck.pos.y - 0.1:
+			checkpoint = deck.pos + Vector3(0.9, 0.03, 0.9)
+			if stage == "ponte":
+				_start_final()
 	# caindo de verdade (não é descer uma plataforma de propósito): a Mestra puxa a corda de segurança
 	if not pl.on_ground and pl.vy < -4.0 and pl.climb == null and pl.hang == null and pl.zip == null and best_i >= 1 and pp.y < checkpoint.y - 1.0:
 		fall_t += dt
@@ -632,6 +785,181 @@ func update(dt: float) -> void:
 	else:
 		fall_t = 0.0
 	_update_gust(dt, pp)
+	if stage == "ponte":
+		_update_ponte(dt, pp)
+	if stage == "final":
+		_update_final(dt, pp)
+	_update_puffs(dt, pp)
+
+
+func _on_box(pp: Vector3, c: Dictionary) -> bool:
+	return absf(pp.y - c.top) < 0.15 and pp.x > c.x0 - 0.1 and pp.x < c.x1 + 0.1 and pp.z > c.z0 - 0.1 and pp.z < c.z1 + 0.1
+
+
+## Ponte das Nuvens: as de mentira somem quando a gente pisa; a Lanterna mostra quais são.
+func _update_ponte(dt: float, pp: Vector3) -> void:
+	var pl = main.player
+	var lit: bool = pl.light_t > 0.0
+	if not light_hint and best_i >= 8 and pp.y > plats[plats.size() - 1].pos.y - 0.2:
+		light_hint = true
+		main.once_toast("ponteLuz", "Use a Lanterna (Q) para ver quais nuvens são de verdade")
+	for cl in clouds:
+		var n: Node3D = cl.n
+		var m: StandardMaterial3D = cl.m
+		var cp: Vector3 = cl.pos
+		var near := cp.distance_to(pp) < 14.0
+		if lit and near and not cl.seen:
+			cl.seen = true
+			if not cl.real:
+				Sfx.play("pop")
+				main.burst(cp, Color("#ff8fb1"), 8, 2.0)
+		cl.t += dt
+		if cl.real:
+			# de verdade: brilha dourado quando a Lanterna está acesa
+			m.emission = Color("#ffd86b") if (lit and near) or cl.seen else Color("#bcd2ff")
+			m.emission_energy_multiplier = 0.9 if (lit and near) else (0.5 if cl.seen else 0.3)
+			n.position.y = cp.y - 0.22 + sin(G.time * 1.5 + cl.row) * 0.03
+			continue
+		# de mentira: tremidinha; vista na luz fica rosada e meio transparente (e não segura ninguém)
+		m.albedo_color = Color(1.0, 0.75, 0.82, 0.35) if cl.seen else Color(0.96, 0.97, 1.0, 0.92 + sin(G.time * 7.0 + cl.row) * 0.06)
+		n.position.y = cp.y - 0.22 + sin(G.time * 2.3 + cl.row * 2.0) * 0.06
+		var cc: Dictionary = cl.c
+		if cl.seen and not cc.off:
+			_cloud_off(cl, false)
+		if cl.gone > 0.0:
+			cl.gone -= dt
+			if cl.gone <= 0.0:
+				n.visible = true
+			continue
+		if not cc.off and pl.on_ground and _on_box(pp, cc):
+			cl.t = 0.0 if cl.get("step", false) == false else cl.t
+			cl.step = true
+		if cl.get("step", false) and cl.t > 0.3:
+			cl.step = false
+			_cloud_off(cl, true)
+
+
+func _cloud_off(cl: Dictionary, poof: bool) -> void:
+	var cc: Dictionary = cl.c
+	cc.off = true
+	(cc.body.get_child(0) as CollisionShape3D).set_deferred("disabled", true)
+	cl.seen = true
+	if poof:
+		Sfx.play("whoosh", 1.4)
+		main.burst(cl.pos, Color("#ffffff"), 14, 3.0)
+		(cl.n as Node3D).visible = false
+		cl.gone = 2.5
+		main.say_idle("Vertigem", "Hihihi! Essa era de mentira!", 2.0)
+		if falls <= 1:
+			main.once_say("ponteFake", "Mestra", "Nuvem de mentira! Acenda a Lanterna (Q) antes de pular: o que é de mentira fica rosado.", 4.0)
+
+
+## No topo: ela dá voltas, sopra forte (o Escudo segura) e joga nuvens tontas. Depois de 3 rajadas cansa.
+func _update_final(dt: float, pp: Vector3) -> void:
+	var pl = main.player
+	if V.state == "ronda":
+		puff_cd -= dt
+		if puff_cd <= 0.0 and gust.is_empty():
+			puff_cd = randf_range(2.0, 2.8)
+			_throw_puff(pp)
+		if gust.is_empty():
+			gust_cd -= dt
+			if gust_cd <= 0.0:
+				var dir := Vector3(pp.x - (V.pos as Vector3).x, 0, pp.z - (V.pos as Vector3).z).normalized()
+				gust = {"phase": "puxa", "t": 1.1, "dir": dir}
+				Sfx.play("huh")
+				main.once_toast("gustTop", "Rajada! Escudo (Q) ou abaixe (Shift ou C)")
+			return
+		gust.t -= dt
+		var gd: Vector3 = gust.dir
+		wind.global_position = pp + Vector3(0, 1.2, 0) - gd * 3.0
+		(wind.process_material as ParticleProcessMaterial).direction = gd
+		if gust.phase == "puxa":
+			if gust.t <= 0.0:
+				gust.phase = "sopra"
+				gust.t = 0.9
+				wind.emitting = true
+				Sfx.play("whoosh")
+		else:
+			var k := 0.0 if pl.shield_t > 0.0 else (0.16 if G.sneaking else 1.0)
+			pl.knock = gd * 4.6 * k
+			if gust.t <= 0.0:
+				gust = {}
+				wind.emitting = false
+				gusts_done += 1
+				gust_cd = 3.2
+				if gusts_done >= 3:
+					# cansou de soprar: desce tonta na beirada do topo
+					V.state = "cansada"
+					V.stun = 5.5
+					var out := Vector3((V.pos as Vector3).x - TX, 0, (V.pos as Vector3).z).normalized()
+					V.stun_pos = deck.pos + out * (DECK_HALF + 0.9) + Vector3(0, 1.1, 0)
+					Sfx.play("giggle")
+					main.say_idle("Vertigem", "Uff... uff... cansei de soprar...", 2.0)
+	elif V.state == "cansada":
+		V.stun -= dt
+		gust = {}
+		wind.emitting = false
+		if V.stun <= 0.0:
+			V.state = "ronda"
+			(V.stars as Node3D).visible = false
+			gusts_done = 0
+			gust_cd = 2.5
+
+
+func _throw_puff(pp: Vector3) -> void:
+	var n := Node3D.new()
+	add_child(n)
+	var m := U.mat(Color("#d9cfff"), 0.9)
+	m.emission_enabled = true
+	m.emission = Color("#8f7dff")
+	m.emission_energy_multiplier = 0.6
+	for i in 4:
+		var a := i / 4.0 * TAU
+		U.add(n, U.sph(0.22, 10, 8), m, Vector3(cos(a) * 0.18, sin(a * 2.0) * 0.06, sin(a) * 0.18), false)
+	var sp := U.add(n, U.rbox(0.36, 0.02, 0.02), U.glow(Color("#ffe066"), 2.0), Vector3(0, 0, 0.28), false)
+	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var from: Vector3 = V.pos
+	n.position = from
+	var to := pp + Vector3(0, 1.1, 0)
+	puffs.append({"n": n, "pos": from, "vel": (to - from).normalized() * 4.0, "t": 0.0})
+	Sfx.play("pop", 0.7)
+
+
+func _update_puffs(dt: float, pp: Vector3) -> void:
+	var pl = main.player
+	var chest := pp + Vector3(0, 1.1, 0)
+	for f in puffs.duplicate():
+		f.t += dt
+		var v: Vector3 = f.vel
+		var want: Vector3 = (chest - (f.pos as Vector3)).normalized() * 4.0
+		v = v.lerp(want, minf(1.0, dt * 0.8))     # segue um pouquinho (dá para desviar)
+		f.vel = v
+		f.pos = (f.pos as Vector3) + v * dt
+		var n: Node3D = f.n
+		n.position = f.pos
+		n.rotate_y(dt * 5.0)
+		var d := (f.pos as Vector3).distance_to(chest)
+		if pl.shield_t > 0.0 and d < 1.5:
+			Sfx.play("block")
+			main.once_xp("puffShield", 10)
+			_pop_puff(f, true)
+		elif d < 0.75:
+			_pop_puff(f, false)
+			if pl.invuln <= 0.0:
+				pl.dizzy_t = 2.4
+				Sfx.play("huh", 0.6)
+				main.once_toast("tonto", "Tonto! Espere passar... e use o Escudo nas nuvens tontas")
+		elif f.t > 6.0:
+			_pop_puff(f, false)
+
+
+func _pop_puff(f: Dictionary, burst: bool) -> void:
+	if burst:
+		main.burst(f.pos, Color("#d9cfff"), 10, 3.0)
+		Sfx.play("pop", 1.3)
+	(f.n as Node3D).queue_free()
+	puffs.erase(f)
 
 
 func _update_beacons(dt: float) -> void:
@@ -664,7 +992,7 @@ func _update_vertigem(dt: float) -> void:
 		(V.bands[i] as Node3D).rotate_y(dt * (2.0 + i * 0.8) * (1 if i % 2 == 0 else -1))
 	(V.body as Node3D).rotate_y(dt * 0.8)
 	for e in V.eyes:
-		(e as Node3D).rotation.z += dt * (6.0 if V.state == "tonta" else 2.0)
+		(e as Node3D).rotation.z += dt * (6.0 if V.state in ["tonta", "cansada"] else 2.0)
 	match V.state:
 		"voa":
 			# voa em volta da torre, um pouco acima e ao lado do herói
@@ -691,6 +1019,24 @@ func _update_vertigem(dt: float) -> void:
 				lit_count -= 1
 				_recharge_last()
 				main.say("Mestra", "Ela acordou! Volte no farol e acenda de novo.", 3.0)
+		"alto":
+			# esperando no topo, rindo, enquanto o herói atravessa a ponte
+			V.ang = (V.ang as float) + dt * 0.35
+			var want2 := Vector3(TX + sin(V.ang) * 8.5, deck.pos.y + 3.0 + sin(V.t * 1.3) * 0.5, cos(V.ang) * 8.5)
+			V.pos = (V.pos as Vector3).lerp(want2, minf(1.0, dt * 1.2))
+			n.scale = n.scale.lerp(Vector3.ONE * 1.8, minf(1.0, dt * 2.0))
+		"ronda":
+			# dá voltas em volta do topo da torre (maior e mais rápida)
+			V.ang = (V.ang as float) + dt * 0.6
+			var want3 := Vector3(TX + sin(V.ang) * 5.4, deck.pos.y + 1.9 + sin(V.t * 1.7) * 0.4, cos(V.ang) * 5.4)
+			V.pos = (V.pos as Vector3).lerp(want3, minf(1.0, dt * 1.8))
+			var puff2 := 1.0 + (0.2 if gust.get("phase", "") == "puxa" else 0.0)
+			n.scale = n.scale.lerp(Vector3.ONE * 1.8 * puff2, minf(1.0, dt * 4.0))
+		"cansada":
+			(V.stars as Node3D).visible = true
+			(V.stars as Node3D).rotate_y(dt * 4.0)
+			V.pos = (V.pos as Vector3).lerp(V.stun_pos, minf(1.0, dt * 2.5))
+			n.scale = n.scale.lerp(Vector3.ONE * 1.15, minf(1.0, dt * 3.0))
 		"fim":
 			n.scale = n.scale.lerp(Vector3.ONE * 0.25, minf(1.0, dt * 1.5))
 			V.pos = (V.pos as Vector3).lerp(Vector3(TX + 4, (V.pos as Vector3).y + 3.0, -4), minf(1.0, dt * 0.4))
@@ -743,7 +1089,7 @@ func _update_gust(dt: float, pp: Vector3) -> void:
 			wind.emitting = true
 			Sfx.play("whoosh")
 	else:
-		var k := 0.18 if G.sneaking else 1.0
+		var k := 0.0 if pl.shield_t > 0.0 else (0.18 if G.sneaking else 1.0)
 		pl.knock = dir * 4.2 * k
 		if gust.t <= 0.0:
 			gust = {}
