@@ -41,6 +41,9 @@ var coin_mesh: CylinderMesh
 var coin_mat: StandardMaterial3D
 var coin_mm: MultiMesh          # todas as moedas num desenho só
 var parts: Array = []
+var dusts: Array = []          # poeira do pouso
+var dust_m: StandardMaterial3D
+var dust_mesh: QuadMesh
 var towers: Array = []
 var debris: Array = []
 var grabs: Array = []
@@ -70,6 +73,7 @@ var mestras: Node3D              # Cartas das Mestras (perguntas que liberam pod
 var cam_box := Rect2(-G.RX + 0.35, -G.RZ + 0.35, G.RX * 2 - 0.7, G.RZ * 2 - 0.7)
 var cam_center := Vector3(0, 0, 1.667)
 var cam_focus: Node3D = null
+var cam_ref_y := 0.0           # altura do "chão" que a câmera segue (num pulo ela não sobe junto: mais suave e não bate no teto)
 var cam_orbit := Vector3.INF   # centro de uma torre: subindo em volta dela, a câmera fica do lado de fora olhando para ela
 var cam_auto_p := 0.0        # inclinação que a câmera ajusta sozinha (teto baixo, canto apertado)
 var cam_auto_target := 0.0
@@ -90,6 +94,7 @@ var d_shown := 0.0          # quantas letras da fala já apareceram (máquina de
 var d_len := 0
 var d_age := 0.0
 var d_blip := 0
+var d_radio := false
 var talk_auto := false      # testes: as falas passam sozinhas, como antigamente
 const TYPE_CPS := 42.0      # letras por segundo
 var sneak_toggle := false
@@ -453,8 +458,20 @@ func cycle_quality() -> void:
 
 ## Coloca a câmera direto atrás do herói (sem deslizar), usado ao trocar de lugar.
 func snap_camera() -> void:
-	cam_pivot.global_position = player.global_position + Vector3(0, 1.5, 0)
+	cam_pivot.global_position = player.global_position + Vector3(0, 1.75, 0)
 	cam_pivot.rotation = Vector3(-cam_pitch, cam_yaw, 0)
+	cam_ref_y = player.global_position.y
+	# já mede a parede atrás: depois de mudar de lugar, a câmera não aparece nem um quadro fora da casa
+	cam_turn = 0.0
+	cam_auto_p = 0.0
+	cam_auto_target = 0.0
+	cam_yaw_mine = cam_yaw
+	if cam_q != null and is_inside_tree():
+		cam_q.transform = Transform3D(Basis.IDENTITY, cam_pivot.global_position)
+		cam_q.motion = cam_pivot.global_transform.basis.z * cam_dist
+		var hit_r := get_world_3d().direct_space_state.cast_motion(cam_q)
+		cam_len = cam_dist * (hit_r[0] if hit_r.size() > 0 else 1.0)
+		camera.position = Vector3(0, 0, cam_len)
 
 
 ## Clima de luz de cada momento. Luz natural: a lua fria pela janela, abajures quentes,
@@ -604,7 +621,15 @@ func _update_camera(dt: float) -> void:
 	var aspect := get_viewport().get_visible_rect().size.aspect()
 	# celular deitado: tela pequena, a câmera chega mais perto para o herói não ficar minúsculo
 	var dist := 8.6 if aspect < 1.0 else (5.0 if G.phone else 7.0)
-	var tgt2 := Vector3(pp.x, pp.y + 1.75, pp.z)
+	# a altura que a câmera segue só muda quando o herói pisa em outro lugar (ou cai / sobe muito):
+	# pular não sacode a câmera para cima e para baixo, e ela não bate no teto baixo da casa
+	if player.on_ground or player.climb != null or player.hang != null or player.zip != null:
+		cam_ref_y = lerpf(cam_ref_y, pp.y, minf(1.0, dt * 7.0))
+	elif pp.y < cam_ref_y - 0.3:
+		cam_ref_y = lerpf(cam_ref_y, pp.y + 0.3, minf(1.0, dt * 9.0))
+	elif pp.y > cam_ref_y + 1.6:
+		cam_ref_y = lerpf(cam_ref_y, pp.y - 1.6, minf(1.0, dt * 6.0))
+	var tgt2 := Vector3(pp.x, cam_ref_y + 1.75, pp.z)
 	if cam_focus != null:
 		var fp := cam_focus.global_position
 		tgt2 = Vector3(fp.x, fp.y + 1.9, fp.z)
@@ -1011,6 +1036,25 @@ func burst(p: Vector3, col: Color, n: int, spd: float) -> void:
 		parts.append({"m": s, "v": Vector3(randf_range(-1, 1), randf_range(0.2, 1.4), randf_range(-1, 1)) * spd, "life": randf_range(0.4, 0.8)})
 
 
+## Poeirinha nos pés quando o herói cai de um pulo alto (some sozinha).
+func dust(p: Vector3, k := 1.0) -> void:
+	if dust_m == null:
+		dust_m = U.unshaded(Color("#d8d2c8"), 0.32)
+		dust_m.albedo_texture = U.tex("glow")
+		dust_m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		dust_mesh = QuadMesh.new()
+		dust_mesh.size = Vector2(0.55, 0.55)
+	for i in 7:
+		var a := i / 7.0 * TAU + randf() * 0.4
+		var s := MeshInstance3D.new()
+		s.mesh = dust_mesh
+		s.material_override = dust_m
+		s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(s)
+		s.global_position = p + Vector3(cos(a) * 0.25, 0.12, sin(a) * 0.25)
+		dusts.append({"m": s, "v": Vector3(cos(a), 0.25, sin(a)) * randf_range(1.2, 2.0) * k, "life": 0.45})
+
+
 func spawn_heart(x: float, z: float) -> void:
 	var g := Node3D.new()
 	add_child(g)
@@ -1174,10 +1218,18 @@ func reading() -> bool:
 func next_line() -> void:
 	var c = d_cur
 	d_cur = null
+	if d_radio:
+		d_radio = false
+		Sfx.radio_static(false)
+		Sfx.play("radio_off")
 	G.reading = false
 	ui.hide_dialog()
 	if c != null and (c.fn as Callable).is_valid():
 		c.fn.call()
+
+
+func _is_mom(who: String) -> bool:
+	return who.begins_with("Mestra") or who == "Mamãe"
 
 
 func _voice(who: String) -> float:
@@ -1204,12 +1256,16 @@ func _update_dialog(dt: float) -> void:
 		d_shown = float(d_len) if talk_auto else 0.0
 		d_age = 0.0
 		d_blip = 0
-		if not talk_auto:
+		d_radio = _is_mom(String(d_cur.who)) and not talk_auto
+		if d_radio:
+			Sfx.play("radio_on")       # a Mestra fala pelo rádio: bip, chiado e "palavras" enroladas
+		elif not talk_auto:
 			Sfx.play("fala", _voice(String(d_cur.who)))
 		if auto:
 			ui.show_more(false)
 	if d_cur == null:
 		G.reading = false
+		Sfx.radio_static(false)
 		return
 	d_age += dt
 	var auto2 := _line_auto()
@@ -1217,14 +1273,22 @@ func _update_dialog(dt: float) -> void:
 	if d_shown < d_len:
 		d_shown = minf(float(d_len), d_shown + dt * TYPE_CPS * (1.6 if auto2 else 1.0))
 		ui.dlg_text.visible_characters = int(d_shown)
-		# um bipe a cada 3 letras, com a "voz" de quem fala
-		var n := int(d_shown) / 3
+		# um bipe a cada 3 letras, com a "voz" de quem fala (a Mestra: uma sílaba de rádio a cada 4)
+		var n := int(d_shown) / (4 if d_radio else 3)
 		if n > d_blip:
 			d_blip = n
-			Sfx.play("blip", _voice(String(d_cur.who)) * randf_range(0.94, 1.06))
+			if d_radio:
+				Sfx.radio_word(1.0)
+			else:
+				Sfx.play("blip", _voice(String(d_cur.who)) * randf_range(0.94, 1.06))
 		if d_shown >= d_len:
 			ui.dlg_text.visible_characters = -1
 			ui.show_more(not auto2)
+	if d_radio:
+		Sfx.radio_static(d_shown < d_len)
+		if d_shown >= d_len:
+			d_radio = false
+			Sfx.play("radio_off")
 	elif auto2:
 		d_t -= dt
 		if d_t <= 0.0:
@@ -1873,6 +1937,7 @@ func start_level3() -> void:
 	Sfx.music("")
 	ui.banner("NÍVEL 3", "A Sombra Debaixo da Cama", 3.0)
 	player.global_position = Vector3(0.5, 0, 3.5)
+	player.reset_moves()
 	player.yaw = PI
 	cam_yaw = 0.0
 	after(2.0, func():
@@ -2140,6 +2205,7 @@ func retry() -> void:
 			o.sus = 0.0
 			o.hp = 3
 		player.global_position = Vector3(0.5, 0, 5.5)
+		player.reset_moves()
 		G.phase = "stealth"
 	else:
 		boss.hp = boss.max_hp
@@ -2159,6 +2225,7 @@ func retry() -> void:
 			lamp_cd[id] = 0.0
 			room.set_lamp(id, false)
 		player.global_position = Vector3(3, 0, 3)
+		player.reset_moves()
 		G.phase = "fight"
 		say("Mestra M.", "Errar faz parte de aprender. Acenda uma luz (Usar) e ataque quando a Sombra estiver tonta!", 4.0)
 	hud()
@@ -2509,6 +2576,18 @@ func _update_world(dt: float) -> void:
 		if p.life <= 0.0:
 			m.queue_free()
 			parts.remove_at(i)
+	for i in range(dusts.size() - 1, -1, -1):
+		var d: Dictionary = dusts[i]
+		var dm: MeshInstance3D = d.m
+		d.life -= dt
+		dm.position += (d.v as Vector3) * dt
+		d.v = (d.v as Vector3) * maxf(0.0, 1.0 - dt * 5.0)
+		# cresce e depois some encolhendo (no site a transparência por objeto não funciona)
+		var pr := clampf(1.0 - d.life / 0.45, 0.0, 1.0)
+		dm.scale = Vector3.ONE * maxf(0.02, (0.6 + pr * 1.4) * (1.0 - pr * pr))
+		if d.life <= 0.0:
+			dm.queue_free()
+			dusts.remove_at(i)
 	# marcadores
 	for i in markers.size():
 		var mk := markers[i]

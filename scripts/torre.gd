@@ -13,8 +13,12 @@ const TX := -200.0          # a torre fica longe do resto (só ela é desenhada 
 const ROOF := 11.0          # metade do tamanho do terraço
 const RISE := 1.8           # altura entre uma plataforma e a próxima
 const R := 3.6              # raio da espiral de plataformas
-const STEPS := [0.95, 0.95, 1.15, 0.95, 1.2, 0.95, 1.25, 1.0, 1.15]   # quanto a escada gira a cada plataforma
-const BEACON_AT := [2, 5, 8]
+# quanto a escada gira a cada plataforma (v9: a subida ficou mais longa, 15 andares em vez de 10)
+const STEPS := [0.95, 0.95, 1.15, 0.95, 1.2, 0.95, 1.25, 1.0, 1.15, 1.05, 1.2, 0.95, 1.2, 1.0]
+const BEACON_AT := [3, 8, 12]
+const SHAKY_AT := [6, 10, 13]  # plataformas velhas: balançam quando a gente pisa e caem (depois voltam)
+const SHAKY_T := 1.4          # tempo em cima de uma plataforma velha antes de ela cair
+const CLOUD_ROWS := 4         # fileiras de nuvens na Ponte das Nuvens
 const ENTRY := Vector3(TX + 6.0, 0.0, 6.5)
 const HP := 6
 const HP2 := 3              # golpes para vencer a Vertigem lá no topo
@@ -48,6 +52,38 @@ var puffs: Array = []       # nuvens tontas que a Vertigem joga: {n, pos, vel, t
 var gusts_done := 0         # rajadas que ela já soprou no topo (3 = cansou)
 var puff_cd := 2.0
 var light_hint := false
+var sky_n: Node3D           # céu que acompanha a câmera (degradê, lua e estrelas)
+var sea: Node3D             # mar de nuvens em volta da torre
+
+const SKY_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_front, depth_draw_never, shadows_disabled, fog_disabled;
+uniform vec3 moon_dir = vec3(0.5, 0.4, -0.7);
+varying vec3 dir;
+void vertex() {
+	dir = VERTEX;
+}
+void fragment() {
+	vec3 d = normalize(dir);
+	float h = d.y;
+	vec3 zen = vec3(0.006, 0.009, 0.035);
+	vec3 mid = vec3(0.025, 0.03, 0.10);
+	vec3 hor = vec3(0.10, 0.085, 0.20);
+	vec3 low = vec3(0.07, 0.05, 0.085);
+	vec3 c;
+	if (h > 0.0) {
+		c = mix(hor, mid, smoothstep(0.0, 0.28, h));
+		c = mix(c, zen, smoothstep(0.25, 1.0, h));
+	} else {
+		// lá embaixo, perto do horizonte, o brilho alaranjado das luzes da cidade
+		vec3 city = hor + vec3(0.05, 0.025, 0.0) * smoothstep(0.0, 0.08, -h);
+		c = mix(city, low, smoothstep(0.06, 0.4, -h));
+	}
+	float m = max(dot(d, normalize(moon_dir)), 0.0);
+	c += vec3(0.20, 0.24, 0.40) * pow(m, 18.0) * 0.35 + vec3(0.05, 0.06, 0.12) * pow(m, 3.0) * 0.5;
+	ALBEDO = c;
+}
+"""
 
 
 func build(m: Node) -> void:
@@ -80,6 +116,14 @@ func _box(pos: Vector3, size: Vector3, m: Material, shadow := true) -> MeshInsta
 	return mi
 
 
+## Caixa presa num nó (posição relativa a ele).
+func _pbox(parent: Node3D, pos: Vector3, size: Vector3, m: Material, shadow := true) -> MeshInstance3D:
+	var mi := _box(pos, size, m, shadow)
+	remove_child(mi)
+	parent.add_child(mi)
+	return mi
+
+
 func _sky() -> void:
 	# luar: luz fria vinda de cima, com sombra (dá noção de altura)
 	moon = DirectionalLight3D.new()
@@ -92,31 +136,114 @@ func _sky() -> void:
 	moon.light_specular = 0.25
 	moon.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	add_child(moon)
-	moon.look_at_from_position(Vector3(TX + 20, 30, 18), Vector3(TX, 0, 0))
-	# lua e estrelas
-	var lua := U.glow_sprite(self, Color("#e8eeff"), 9.0, Vector3(TX + 40, 42, -55))
-	lua.modulate.a = 0.9
-	U.add(self, U.sph(2.2, 24, 16), U.unshaded(Color("#f3f1e6")), Vector3(TX + 40, 42, -55), false)
+	moon.look_at_from_position(Vector3(TX + 24, 19, 20), Vector3(TX, 0, 0))
+	# céu: a câmera só enxerga até 60 de distância, e a lua e as estrelas estavam a 80 (nunca apareciam).
+	# Agora o céu é uma cúpula que acompanha a câmera, com degradê, a lua e as estrelas dentro dela.
+	sky_n = Node3D.new()
+	add_child(sky_n)
+	var dome := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 57.0
+	sm.height = 114.0
+	sm.radial_segments = 32
+	sm.rings = 16
+	dome.mesh = sm
+	var sh := Shader.new()
+	sh.code = SKY_SHADER
+	var dm := ShaderMaterial.new()
+	dm.shader = sh
+	dm.render_priority = -100
+	var moon_dir := Vector3(24, 19, 20).normalized()     # a lua fica de onde vem o luar
+	dm.set_shader_parameter("moon_dir", moon_dir)
+	dome.material_override = dm
+	dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	dome.extra_cull_margin = 200.0
+	sky_n.add_child(dome)
+	var lua := U.glow_sprite(sky_n, Color("#cfdcff"), 14.0, moon_dir * 52.0)
+	lua.modulate.a = 0.55
+	U.add(sky_n, U.sph(2.0, 24, 16), U.unshaded(Color("#f3f1e6")), moon_dir * 53.0, false)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	var q := QuadMesh.new()
-	q.size = Vector2(0.35, 0.35)
+	q.size = Vector2(0.55, 0.55)
 	mm.mesh = q
-	mm.instance_count = 260
+	mm.instance_count = 320
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	for i in 260:
+	for i in 320:
 		var a := rng.randf() * TAU
-		var e := rng.randf_range(0.12, 1.3)
-		var p := Vector3(TX + cos(a) * cos(e) * 85.0, sin(e) * 85.0 + 5.0, sin(a) * cos(e) * 85.0)
-		var t := Transform3D(Basis.looking_at((Vector3(TX, 10, 0) - p).normalized()), p)
-		t = t.scaled_local(Vector3.ONE * rng.randf_range(0.5, 1.5))
+		var e := rng.randf_range(0.08, 1.45)
+		var p := Vector3(cos(a) * cos(e), sin(e), sin(a) * cos(e)) * 54.0
+		var t := Transform3D(Basis.looking_at(-p.normalized()), p)
+		t = t.scaled_local(Vector3.ONE * rng.randf_range(0.5, 1.6))
 		mm.set_instance_transform(i, t)
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
-	mi.material_override = U.unshaded(Color("#f4f6ff"), 0.9)
+	var star_m := U.unshaded(Color("#f4f6ff"), 0.95)
+	star_m.albedo_texture = U.tex("glow")      # estrelas redondinhas (antes eram quadradinhos)
+	mi.material_override = star_m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
+	sky_n.add_child(mi)
+	_cloud_sea()
+
+
+## Mar de nuvens em volta da torre, entre a altura dos andares do meio e o topo:
+## lá de baixo elas ficam no céu; subindo, o herói passa por elas e depois fica ACIMA das nuvens.
+func _cloud_sea() -> void:
+	sea = Node3D.new()
+	sea.position = Vector3(TX, 0, 0)
+	add_child(sea)
+	var img := Image.create(128, 64, false, Image.FORMAT_RGBA8)
+	var nz := FastNoiseLite.new()
+	nz.seed = 3
+	nz.frequency = 0.045
+	nz.fractal_octaves = 4
+	for y in 64:
+		for x in 128:
+			var dx := (x - 64.0) / 64.0
+			var dy := (y - 38.0) / 30.0
+			var r := dx * dx + dy * dy * (1.6 if dy > 0.0 else 1.0)
+			var fall := clampf(1.0 - r, 0.0, 1.0)
+			var n := nz.get_noise_2d(x, y) * 0.5 + 0.5
+			var a := clampf((fall * 1.35 - 0.25) * (0.55 + n * 0.9), 0.0, 1.0)
+			var lum := 0.78 + 0.22 * clampf(1.0 - (y / 64.0) * 0.9 + n * 0.2, 0.0, 1.0)
+			img.set_pixel(x, y, Color(lum, lum, lum, a * a * (3.0 - 2.0 * a)))
+	img.generate_mipmaps()
+	var cm := StandardMaterial3D.new()
+	cm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cm.albedo_texture = ImageTexture.create_from_image(img)
+	cm.albedo_color = Color(0.56, 0.62, 0.86, 0.62)
+	cm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	cm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	cm.disable_fog = true
+	cm.disable_receive_shadows = true
+	# sempre de frente para a câmera: vistas de cima, as nuvens em pé viravam riscos
+	cm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	cm.billboard_keep_scale = true
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var q := QuadMesh.new()
+	q.size = Vector2(2.0, 1.0)
+	mm.mesh = q
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var list: Array = []
+	for i in 46:
+		var a := rng.randf() * TAU
+		var d := rng.randf_range(24.0, 44.0)
+		var h := rng.randf_range(13.0, 23.0)
+		var w := rng.randf_range(9.0, 17.0)
+		var p := Vector3(cos(a) * d, h, sin(a) * d)
+		list.append(Transform3D(Basis.from_scale(Vector3(w, w * rng.randf_range(0.32, 0.45), 1.0)), p))
+	mm.instance_count = list.size()
+	for i in list.size():
+		mm.set_instance_transform(i, list[i])
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = cm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sea.add_child(mi)
 
 
 func _roof() -> void:
@@ -165,8 +292,13 @@ func _tower() -> void:
 	var grate := U.pbr("DiamondPlate003", Color(0.8, 0.82, 0.86), 1.2)
 	grate.metallic = 0.6
 	var stripe := U.paint(Color("#f2c230"))
+	var rust := U.pbr("DiamondPlate003", Color(0.62, 0.38, 0.24), 1.2)   # chapa velha, enferrujada
+	rust.metallic = 0.25
+	rust.roughness = 0.9
+	var rust_edge := U.paint(Color("#a8682e"))
 	# a torre: 4 pernas pintadas de vermelho e branco, com travessas
-	var top_y := RISE * (STEPS.size() + 1) + 4.0
+	# a coluna vai até o topo: último andar + a ponte de nuvens (1,15 por fileira) + um degrauzinho
+	var top_y := RISE * (STEPS.size() + 1) + 0.4 + 1.15 * CLOUD_ROWS + 0.15
 	_solid(-0.85, 0.85, -0.85, 0.85, 0.0, top_y, {"name": "torre", "noclimb": true})
 	var seg := 2.0
 	var n := int(top_y / seg)
@@ -218,15 +350,27 @@ func _tower() -> void:
 		if last:
 			# o topo fica em volta da torre: a coluna atravessa (o herói anda em volta dela)
 			c["top"] = h
-		_box(Vector3(TX + cx, h - 0.125, cz), Vector3(half * 2, 0.25, half * 2), grate)
+		var shaky: bool = i in SHAKY_AT
+		# o desenho da plataforma fica num nó só (as velhas balançam e caem inteiras)
+		var pn := Node3D.new()
+		pn.position = Vector3(TX + cx, h, cz)
+		add_child(pn)
+		_pbox(pn, Vector3(0, -0.125, 0), Vector3(half * 2, 0.25, half * 2), rust if shaky else grate)
 		for e in 4:
 			var ea := e * PI / 2.0
-			_box(Vector3(TX + cx + sin(ea) * (half - 0.05), h + 0.005, cz + cos(ea) * (half - 0.05)), Vector3(half * 2 if e % 2 == 0 else 0.1, 0.02, 0.1 if e % 2 == 0 else half * 2), stripe, false)
+			_pbox(pn, Vector3(sin(ea) * (half - 0.05), 0.005, cos(ea) * (half - 0.05)), Vector3(half * 2 if e % 2 == 0 else 0.1, 0.02, 0.1 if e % 2 == 0 else half * 2), rust_edge if shaky else stripe, false)
+		if shaky:
+			# parafusos soltos e uma placa "cuidado" torta: dá para ver que ela é velha
+			for k in 4:
+				var ka := k * PI / 2.0 + PI / 4.0
+				_pbox(pn, Vector3(sin(ka) * (half - 0.22), 0.04, cos(ka) * (half - 0.22)), Vector3(0.09, 0.07, 0.09), steel, false)
+			var plaque := _pbox(pn, Vector3(0, -0.42, half + 0.02), Vector3(0.7, 0.32, 0.03), stripe, false)
+			plaque.rotation.z = 0.22
 		if not last:
 			# braço de ferro ligando a plataforma à torre
 			var arm := _box(Vector3(TX + cx * 0.55, h - 0.35, cz * 0.55), Vector3(0.12, 0.12, r * 0.9), steel)
 			arm.rotation.y = ang
-		plats.append({"c": c, "pos": Vector3(TX + cx, h, cz), "i": i})
+		plats.append({"c": c, "pos": Vector3(TX + cx, h, cz), "i": i, "n": pn, "shaky": shaky, "state": "ok", "t": 0.0})
 		if i in BEACON_AT:
 			_beacon(i, Vector3(TX + sin(ang) * (r + 0.75), h, cos(ang) * (r + 0.75)))
 		if not last:
@@ -239,7 +383,7 @@ func _ponte() -> void:
 	var top_h: float = plats[plats.size() - 1].pos.y
 	var a0 := -1.5
 	var rr := 3.9
-	for k in 3:
+	for k in CLOUD_ROWS:
 		var h := top_h + 1.15 * (k + 1)
 		var a := a0 + k * 0.75
 		_cloud(Vector3(TX + sin(a) * rr, h, cos(a) * rr), true, k)
@@ -582,6 +726,9 @@ func on_down() -> void:
 
 
 func _back_to_checkpoint() -> void:
+	for p in plats:
+		if p.shaky and p.state != "ok":
+			_shaky_back(p)
 	var pl = main.player
 	pl.reset_moves()
 	pl.global_position = checkpoint
@@ -738,6 +885,8 @@ func update(dt: float) -> void:
 	if not visible:
 		main.cam_orbit = Vector3.INF
 		return
+	sky_n.global_position = main.camera.global_position
+	sea.rotation.y += dt * 0.008       # as nuvens andam bem devagar
 	var climbing: bool = G.phase == "torre" and stage in ["subida", "ponte"] and main.player.global_position.y > 0.9
 	main.cam_orbit = Vector3(TX, 0, 0) if climbing else Vector3.INF
 	hint_t -= dt
@@ -758,10 +907,18 @@ func update(dt: float) -> void:
 			var c: Dictionary = p.c
 			if p.i > best_i and absf(pp.y - c.top) < 0.15 and pp.x > c.x0 - 0.1 and pp.x < c.x1 + 0.1 and pp.z > c.z0 - 0.1 and pp.z < c.z1 + 0.1:
 				best_i = p.i
-				checkpoint = p.pos + Vector3(0, 0.03, 0)
-				if p.i == 3 and hint_t <= 0.0:
-					hint_t = 6.0
-					main.say("Mestra", "Muito bem. Não olhe para baixo: olhe para a próxima plataforma.", 3.4)
+				if not p.shaky:
+					# a plataforma velha não guarda o lugar (ela cai): a corda puxa para a última firme
+					checkpoint = p.pos + Vector3(0, 0.03, 0)
+				if hint_t <= 0.0:
+					var tip := ""
+					match p.i:
+						2: tip = "Muito bem. Não olhe para baixo: olhe para a próxima plataforma."
+						7: tip = "Metade do caminho! Olha só quanto você já subiu. Estou orgulhosa."
+						11: tip = "Falta pouco. Respira fundo... um passo de cada vez."
+					if tip != "":
+						hint_t = 6.0
+						main.say_idle("Mestra", tip, 3.6)
 		# nuvens de verdade e o topo também guardam o lugar
 		for cl in clouds:
 			var cc: Dictionary = cl.c
@@ -772,9 +929,11 @@ func update(dt: float) -> void:
 			if stage == "ponte":
 				_start_final()
 	# caindo de verdade (não é descer uma plataforma de propósito): a Mestra puxa a corda de segurança
-	if not pl.on_ground and pl.vy < -4.0 and pl.climb == null and pl.hang == null and pl.zip == null and best_i >= 1 and pp.y < checkpoint.y - 1.0:
+	# (o tempo de queda conta desde o começo: caindo da plataforma velha, a de baixo fica uma volta inteira abaixo
+	# e antes ele chegava lá antes da corda segurar; descer um andar de propósito continua livre)
+	if not pl.on_ground and pl.vy < -4.0 and pl.climb == null and pl.hang == null and pl.zip == null and best_i >= 1:
 		fall_t += dt
-		if fall_t > 0.55:
+		if fall_t > 0.5 and pp.y < checkpoint.y - 1.0:
 			fall_t = 0.0
 			falls += 1
 			_back_to_checkpoint()
@@ -784,12 +943,66 @@ func update(dt: float) -> void:
 				main.say("Mestra", "Dica: quando a Vertigem encher as bochechas, abaixe (Shift ou C) até o vento passar.", 4.2)
 	else:
 		fall_t = 0.0
+	_update_shaky(dt, pp)
 	_update_gust(dt, pp)
 	if stage == "ponte":
 		_update_ponte(dt, pp)
 	if stage == "final":
 		_update_final(dt, pp)
 	_update_puffs(dt, pp)
+
+
+## Plataformas velhas: pisou, elas rangem e tremem; depois de SHAKY_T caem; 3 s depois voltam para o lugar.
+func _update_shaky(dt: float, pp: Vector3) -> void:
+	var pl = main.player
+	for p in plats:
+		if not p.shaky:
+			continue
+		var n: Node3D = p.n
+		var base: Vector3 = p.pos
+		var c: Dictionary = p.c
+		p.t += dt
+		match p.state:
+			"ok":
+				if pl.on_ground and _on_box(pp, c):
+					p.state = "treme"
+					p.t = 0.0
+					Sfx.play("creak")
+					main.once_say("shaky", "Mestra", "Cuidado: essa plataforma é velha e está balançando! Não fique parada nela: pule logo para a próxima.", 4.2)
+			"treme":
+				var k: float = p.t / SHAKY_T
+				var amp := 0.015 + k * 0.05
+				n.position = base + Vector3(sin(p.t * 47.0) * amp, sin(p.t * 61.0) * amp * 0.6 - k * 0.06, cos(p.t * 53.0) * amp)
+				n.rotation = Vector3(sin(p.t * 31.0) * amp * 0.5, 0, cos(p.t * 37.0) * amp * 0.5)
+				if fmod(p.t, 0.5) < dt:
+					Sfx.play("creak", 0.9 + k * 0.4)
+				if p.t >= SHAKY_T:
+					p.state = "cai"
+					p.t = 0.0
+					c.off = true
+					(c.body.get_child(0) as CollisionShape3D).set_deferred("disabled", true)
+					Sfx.play("crash", 1.2)
+					main.burst(base, Color("#a8682e"), 10, 2.5)
+			"cai":
+				n.position = base + Vector3(0, -6.0 * p.t * p.t, 0)
+				n.rotation = Vector3(p.t * 0.9, 0, p.t * 0.5)
+				n.visible = p.t < 0.9
+				if p.t > 3.0:
+					_shaky_back(p)
+
+
+func _shaky_back(p: Dictionary) -> void:
+	var c: Dictionary = p.c
+	p.state = "ok"
+	p.t = 0.0
+	c.off = false
+	(c.body.get_child(0) as CollisionShape3D).set_deferred("disabled", false)
+	var n: Node3D = p.n
+	n.position = p.pos
+	n.rotation = Vector3.ZERO
+	if not n.visible:
+		n.visible = true
+		main.burst(p.pos, Color("#fff3c4"), 8, 1.6)
 
 
 func _on_box(pp: Vector3, c: Dictionary) -> bool:
@@ -800,7 +1013,7 @@ func _on_box(pp: Vector3, c: Dictionary) -> bool:
 func _update_ponte(dt: float, pp: Vector3) -> void:
 	var pl = main.player
 	var lit: bool = pl.light_t > 0.0
-	if not light_hint and best_i >= 8 and pp.y > plats[plats.size() - 1].pos.y - 0.2:
+	if not light_hint and best_i >= plats.size() - 2 and pp.y > plats[plats.size() - 1].pos.y - 0.2:
 		light_hint = true
 		main.once_toast("ponteLuz", "Use a Lanterna (Q) para ver quais nuvens são de verdade")
 	for cl in clouds:

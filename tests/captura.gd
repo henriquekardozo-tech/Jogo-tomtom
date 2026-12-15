@@ -279,6 +279,25 @@ func _ready() -> void:
 			T.V.pos = Vector3(T.TX + sin(a + 0.9) * 7.6, p.y + 3.4, cos(a + 0.9) * 7.6)
 			main.cam_yaw = main.player.yaw + PI + 0.35
 			main.cam_pitch = 0.25
+			main.player.invuln = 0.0
+			main.snap_camera()],
+		["torre_alto", func():
+			# lá no alto: acima do mar de nuvens, numa plataforma velha que balança
+			var T = main.torre
+			T.gust_cd = 99.0
+			var si: int = T.SHAKY_AT[1]
+			var p: Vector3 = T.plats[si - 1].pos
+			main.player.reset_moves()
+			main.player.global_position = p + Vector3(0, 0.03, 0)
+			var q: Vector3 = T.plats[si].pos
+			main.player.yaw = atan2(q.x - p.x, q.z - p.z)
+			T.plats[si].state = "treme"
+			T.plats[si].t = 0.8
+			main.clear_talk()
+			main.cam_yaw = main.player.yaw + PI - 0.5
+			main.cam_pitch = 0.12
+			main.player.invuln = 0.0
+			T.V.pos = Vector3(T.TX - 9.0, p.y + 5.0, -6.0)
 			main.snap_camera()],
 		["torre_farol", func():
 			var T = main.torre
@@ -301,14 +320,16 @@ func _ready() -> void:
 				b.lit = true
 			T._start_ponte()
 			main.clear_talk()
-			var p: Vector3 = T.plats[T.plats.size() - 2].pos
+			var p: Vector3 = T.plats[T.plats.size() - 1].pos + Vector3(-1.6, 0, 1.2)
 			main.player.reset_moves()
 			main.player.global_position = p + Vector3(0, 0.03, 0)
-			main.player.light_t = 6.0
+			main.player.light_t = 0.0 if OS.get_environment("NOBEAM") != "" else 6.0
 			var a := atan2(p.x - T.TX, p.z)
 			main.player.yaw = a + PI / 2
 			main.cam_yaw = a - 0.5
 			main.cam_pitch = 0.3
+			T.V.ang = a + PI - 0.6        # a Vertigem do outro lado (não tampa o herói na foto)
+			T.V.pos = Vector3(T.TX + sin(T.V.ang) * 8.5, T.deck.pos.y + 3.0, cos(T.V.ang) * 8.5)
 			main.snap_camera()],
 		["final", func():
 			# luta final no topo: a Vertigem sopra e joga nuvens tontas, o herói se protege com o escudo
@@ -345,6 +366,8 @@ func _process(dt: float) -> void:
 		var img := get_viewport().get_texture().get_image()
 		img.save_png(dir + "/%02d_%s.png" % [i - 1, shots[i - 1][0]])
 		print("foto ", shots[i - 1][0])
+		if OS.get_environment("DEBUG") != "":
+			print("   heroi ", main.player.global_position, " visivel ", main.player.body.visible, " invuln ", main.player.invuln, " camera ", main.camera.global_position, " fase ", G.phase)
 	if i >= shots.size():
 		get_tree().quit()
 		return

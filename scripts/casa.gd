@@ -109,6 +109,9 @@ func _shell() -> void:
 	_solid(CORR_X0 - 0.3, CORR_X1 + 0.3, CORR_Z0 - 0.3, z0, -0.5, 0.0)
 	_box(Vector3((x0 + x1) / 2, H + 0.15, (z0 + z1) / 2), Vector3(x1 - x0 + 0.6, 0.3, z1 - z0 + 0.6), ceil_m, false)
 	_box(Vector3((CORR_X0 + CORR_X1) / 2, H + 0.15, (CORR_Z0 + z0) / 2), Vector3(CORR_X1 - CORR_X0 + 0.6, 0.3, z0 - CORR_Z0), ceil_m, false)
+	# teto sólido: sem ele, pulando, a câmera subia acima das paredes e mostrava a casa por fora
+	G.room.solid(x0 - 0.3, x1 + 0.3, z0 - 0.3, z1 + 0.3, H, H + 0.3, {"off": true, "noclimb": true, "name": "teto"})
+	G.room.solid(CORR_X0 - 0.3, CORR_X1 + 0.3, CORR_Z0 - 0.3, z0 - 0.3, H, H + 0.3, {"off": true, "noclimb": true, "name": "teto"})
 	# paredes da sala (com a passagem para o corredor no norte e a porta do quarto no leste)
 	_wall(x0 - 0.3, x0, z0, z1, wall_m)                       # oeste
 	_wall(x0, x1, z1, z1 + 0.3, wall_m)                       # sul
@@ -323,6 +326,7 @@ func enter() -> void:
 	main.set_area("casa")
 	main.player.global_position = ENTRY
 	main.player.velocity = Vector3.ZERO
+	main.player.reset_moves()     # sem isso o herói chegava na casa ainda com a velocidade (ou o gancho) do quarto
 	main.player.yaw = -PI / 2
 	main.player.body.rotation.y = -PI / 2
 	main.cam_yaw = PI / 2 - 0.35
