@@ -8,7 +8,7 @@ const WH := 6.0
 
 const LVXP := [0, 0, 40, 100, 180, 280, 400, 550, 720, 900, 1100]
 
-const VERSAO := "8 · 14/dez/2026"     # mude a cada atualização publicada
+const VERSAO := "9 · 15/dez/2026"     # mude a cada atualização publicada
 
 var hero := {
 	"name": "Tomtom",

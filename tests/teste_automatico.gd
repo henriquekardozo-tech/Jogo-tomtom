@@ -372,7 +372,7 @@ func _process(dt: float) -> void:
 				# vai para o topo da torre (a ponte é testada no teste_torre): começa a luta final
 				main.player.reset_moves()
 				main.player.global_position = T.deck.pos + Vector3(0.9, 0.03, 0.9)
-				T.best_i = 9
+				T.best_i = T.plats.size() - 1
 				tsub = 5
 				t = 0.0
 			elif tsub == 5:
@@ -402,7 +402,7 @@ func _process(dt: float) -> void:
 			elif tdone and tsub == 0:
 				main.player.reset_moves()
 				main.player.global_position = T.deck.pos + Vector3(0.7, 0.03, 0.9)
-				T.best_i = 9
+				T.best_i = T.plats.size() - 1
 				tsub = 1
 				t = 0.0
 			elif tsub == 1 and t > 0.6:

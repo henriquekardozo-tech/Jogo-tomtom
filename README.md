@@ -68,12 +68,15 @@ e some com os móveis que ficam entre ela e o herói (eles voltam quando a câme
   A luz da casa caiu e as sombras foram para o corredor do porão, o lugar que era o maior medo dela quando criança.
   Ela vai sozinha com a sua lanterna elétrica, encara as sombras com calma e religa a luz. Coragem é sentir medo e agir mesmo assim.
   A Mestra usa óculos de proteção de engenheira na testa, um fone com microfone (é por ele que ela fala pelo rádio) e um cinto de ferramentas.
+  Quando ela fala, dá para ouvir o rádio: um bipe, o chiado e a voz dela enrolada (as "palavras" são inventadas, só o som).
 - **Fase bônus, O Laboratório da Mestra:** no porão, a mamãe ensina três poderes novos, cada um com uma lição:
   **Impulso** (atravessar o fosso de espuma e derrubar a parede de caixas), **Lanterna** (iluminar os sensores da sala escura)
   e **Escudo** (devolver as bolinhas dos canhões de espuma). No fim, treino contra o **Robô R-0**.
   Na parede fica o **Mural das Mestras**, com mulheres incríveis da ciência, da medicina e do esporte.
 - **Chefe 2, A Torre do Vento:** o medo de altura. No terraço do prédio, à noite, a Mestra segura a corda de segurança
-  e o herói sobe a escada em espiral da torre. A **Vertigem**, uma nuvem de olhos rodando, sopra rajadas de vento
+  e o herói sobe a escada em espiral da torre: são 15 andares, acima do mar de nuvens, com a lua e as estrelas no céu.
+  Algumas plataformas são **velhas e enferrujadas**: quando você pisa elas rangem e balançam, e depois de um pouquinho caem
+  (e voltam para o lugar logo depois). Não fique parado nelas! A **Vertigem**, uma nuvem de olhos rodando, sopra rajadas de vento
   (agache para não escorregar). Acenda os 3 **Faróis da Coragem** no caminho para deixá-la tonta e ataque.
   Depois vem a **Ponte das Nuvens**: algumas nuvens são de mentira e somem quando você pisa. A Lanterna mostra quais são falsas
   (ficam rosadas) e quais são de verdade (ficam douradas). No topo da torre é a luta final: a Vertigem sopra rajadas

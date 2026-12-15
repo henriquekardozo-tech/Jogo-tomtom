@@ -122,7 +122,7 @@ func _process(_d: float) -> void:
 				phase = "climb_start"
 		"climb_start":
 			if i >= T.plats.size() - 1:
-				phase = "gust_start"
+				phase = "shaky_go"
 				return
 			var from: Vector3 = T.ENTRY if i < 0 else T.plats[i].pos
 			var to: Vector3 = T.plats[i + 1].pos
@@ -157,6 +157,30 @@ func _process(_d: float) -> void:
 				_ok(on, "subir da plataforma %d para a %d (terminou em %s)" % [i, i + 1, str(pp)])
 				i += 1
 				phase = "climb_start"
+		"shaky_go":
+			# fica parado numa plataforma velha: ela treme, cai, e a corda puxa para a última plataforma firme
+			var si: int = T.SHAKY_AT[0]
+			_place(T.plats[si].pos)
+			T.checkpoint = T.plats[si - 1].pos + Vector3(0, 0.03, 0)
+			main.test_move = Vector2.ZERO
+			t = 0.0
+			bi = 0
+			phase = "shaky_run"
+		"shaky_run":
+			G.phase = "torre"
+			G.hearts = G.max_hearts
+			T.gust_cd = 99.0
+			t += _dt()
+			var sp: Dictionary = T.plats[T.SHAKY_AT[0]]
+			if sp.state == "cai":
+				bi = 1
+			if t > T.SHAKY_T + 3.0:
+				var pp: Vector3 = main.player.global_position
+				_ok(bi == 1, "plataforma velha treme e cai quando o herói fica parado nela")
+				_ok(absf(pp.y - T.checkpoint.y) < 0.3 and main.player.on_ground, "a corda puxa para a última plataforma firme (y %.2f, esperado %.2f)" % [pp.y, T.checkpoint.y])
+				_ok(sp.state == "ok" and not sp.c.off, "a plataforma velha volta para o lugar")
+				bi = 0
+				phase = "gust_start"
 		"gust_start":
 			# rajada em pé e agachado, no meio da plataforma 4
 			bi = 0
@@ -227,7 +251,7 @@ func _process(_d: float) -> void:
 			# pisa numa nuvem de mentira (sem Lanterna): ela some e a corda segura
 			var top: Dictionary = T.plats[T.plats.size() - 1]
 			_place(top.pos)
-			T.best_i = 9
+			T.best_i = T.plats.size() - 1
 			T.checkpoint = top.pos + Vector3(0, 0.03, 0)
 			var fake: Dictionary = {}
 			for cl in T.clouds:
@@ -269,7 +293,7 @@ func _process(_d: float) -> void:
 				_ok(all_seen and reals_ok, "a Lanterna revela as nuvens de mentira (e as de verdade continuam firmes)")
 				route.clear()
 				route.append(top_box())
-				for k in 3:
+				for k in T.CLOUD_ROWS:
 					for cl in T.clouds:
 						if cl.real and cl.row == k:
 							route.append(cl.c)
@@ -283,7 +307,7 @@ func _process(_d: float) -> void:
 				return
 			var a: Dictionary = route[ri]
 			_place(Vector3((a.x0 + a.x1) / 2.0, a.top, (a.z0 + a.z1) / 2.0))
-			T.best_i = 9
+			T.best_i = T.plats.size() - 1
 			t = 0.0
 			phase = "bridge"
 		"bridge":

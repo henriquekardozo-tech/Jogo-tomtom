@@ -10,6 +10,8 @@ var _players: Array[AudioStreamPlayer] = []
 var _music: AudioStreamPlayer
 var _song := ""
 var _songs_cache := {}
+var _radio: Array[AudioStreamWAV] = []     # "sílabas" da voz da Mestra no rádio (sem palavras de verdade)
+var _static_p: AudioStreamPlayer           # chiado do rádio enquanto ela fala
 
 const SONGS := {
 	"calm": {"bpm": 78, "type": "tri", "vol": 0.05,
@@ -64,6 +66,11 @@ const FX := {
 	"next": [["t",700,520,.05,"sin",.05,0]],
 	"quiz_ok": [["t",523,523,.14,"tri",.07,0],["t",784,784,.14,"tri",.07,.1],["t",1047,1047,.3,"tri",.07,.2]],
 	"quiz_no": [["t",330,250,.25,"tri",.07,0]],
+	"radio_on": [["t",1650,1650,.05,"sq",.03,0],["n",2600,0,.14,"",.07,.05]],
+	"radio_off": [["n",3000,0,.12,"",.07,0],["t",1250,1250,.04,"sq",.025,.11]],
+	# plataforma velha da torre: rangido de ferro e o tombo
+	"creak": [["t",340,260,.22,"saw",.025,0],["t",310,380,.16,"saw",.02,.14]],
+	"crash": [["t",160,60,.35,"saw",.06,0],["n",1400,0,.3,"",.09,0],["n",4200,0,.12,"",.04,.12]],
 	"click": [["t",2200,1800,.025,"sq",.04,0],["t",1500,1200,.03,"sq",.03,.05]],
 }
 
@@ -77,6 +84,106 @@ func _ready() -> void:
 	_music = AudioStreamPlayer.new()
 	_music.volume_db = -3.0
 	add_child(_music)
+	_static_p = AudioStreamPlayer.new()
+	_static_p.volume_db = -14.0
+	add_child(_static_p)
+	_build_radio.call_deferred()
+
+
+# ---------------------------------------------------------------- rádio da Mestra
+## Uma "sílaba" de rádio: voz enrolada, que não forma palavras, passando por um rádio velho.
+func radio_word(pitch := 1.0) -> void:
+	if _radio.is_empty():
+		_build_radio()
+	_play_stream(_radio[randi() % _radio.size()], pitch * randf_range(0.94, 1.06))
+
+
+## Liga/desliga o chiado de fundo do rádio (pode chamar todo quadro).
+func radio_static(v: bool) -> void:
+	if v and not _static_p.playing:
+		_static_p.stream = _static_loop()
+		_static_p.play()
+	elif not v and _static_p.playing:
+		_static_p.stop()
+
+
+func _play_stream(w: AudioStream, pitch: float) -> void:
+	for p in _players:
+		if not p.playing:
+			p.stream = w
+			p.pitch_scale = pitch
+			p.play()
+			return
+
+
+func _static_loop() -> AudioStreamWAV:
+	if _cache.has("_static"):
+		return _cache["_static"]
+	var n := RATE
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var lp := 0.0
+	var hp_prev := 0.0
+	var hp := 0.0
+	for i in n:
+		var x := randf() * 2.0 - 1.0
+		lp += 0.35 * (x - lp)                 # tira o agudo demais
+		hp = 0.92 * (hp + lp - hp_prev)       # tira o grave (som fino de rádio)
+		hp_prev = lp
+		var v := hp * 0.05 * (0.8 + 0.2 * sin(i * TAU * 3.0 / n))
+		if randf() < 0.0009:
+			v += randf_range(-0.12, 0.12)     # estalinhos
+		buf[i] = v
+	var w := _to_wav(buf, RATE, true)
+	_cache["_static"] = w
+	return w
+
+
+## Monta as sílabas: um tom de voz com vogais (dois "formantes"), às vezes uma consoante de ruído no começo,
+## e depois o "rádio": só os médios, um pouco de distorção e de chiado, e poucos bits.
+func _build_radio() -> void:
+	if not _radio.is_empty():
+		return
+	var vowels := [[800.0, 1200.0], [500.0, 1900.0], [320.0, 2300.0], [520.0, 900.0], [340.0, 800.0], [650.0, 1600.0]]
+	for k in 10:
+		var dur := randf_range(0.075, 0.13)
+		var n := int(dur * RATE)
+		var f0a := randf_range(205.0, 255.0)
+		var f0b := f0a * randf_range(0.85, 1.18)
+		var vw: Array = vowels[randi() % vowels.size()]
+		var cons := randf() < 0.6
+		var cons_n := int(randf_range(0.012, 0.03) * RATE)
+		var buf := PackedFloat32Array()
+		buf.resize(n + int(0.02 * RATE))
+		var ph := 0.0
+		var lp := 0.0
+		var hp := 0.0
+		var hp_prev := 0.0
+		var nlp := 0.0
+		for i in n:
+			var t := float(i) / n
+			var f0 := lerpf(f0a, f0b, t) * (1.0 + 0.012 * sin(i * TAU * 6.0 / RATE))
+			ph += f0 / RATE
+			var v := 0.0
+			for h in range(1, 9):
+				var fh := f0 * h
+				var a := exp(-pow((fh - vw[0]) / 260.0, 2.0)) + 0.7 * exp(-pow((fh - vw[1]) / 380.0, 2.0)) + 0.08
+				v += sin(ph * TAU * h) * a / h
+			var env := minf(1.0, t * 12.0) * minf(1.0, (1.0 - t) * 6.0)
+			var s := v * env * 0.55
+			if cons and i < cons_n:
+				var x := randf() * 2.0 - 1.0
+				nlp += 0.6 * (x - nlp)
+				s = s * (float(i) / cons_n) + (x - nlp) * 0.5 * (1.0 - float(i) / cons_n)
+			# rádio: corta graves e agudos, distorce um pouco e diminui os bits
+			lp += 0.45 * (s - lp)
+			hp = 0.9 * (hp + lp - hp_prev)
+			hp_prev = lp
+			var r := tanh(hp * 2.4) * 0.5
+			r += (randf() * 2.0 - 1.0) * 0.025
+			r = roundf(r * 24.0) / 24.0
+			buf[i] = r * 0.11
+		_radio.append(_to_wav(buf, RATE))
 
 
 func set_on(v: bool) -> void:

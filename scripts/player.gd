@@ -37,6 +37,7 @@ var catch_cd := 0.0
 var last_ring = null
 var squash := 0.0
 var spd := 0.0
+var hv := Vector2.ZERO        # velocidade no chão (x, z): acelera e freia em vez de mudar de uma vez
 var walk_ph := 0.0
 var step_ph := 0
 var invuln := 0.0
@@ -148,15 +149,19 @@ func _power_fx() -> void:
 	cm.cap_bottom = false
 	cm.radial_segments = 24
 	beam_mesh.mesh = cm
-	var bm := StandardMaterial3D.new()
-	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	bm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	bm.disable_fog = true
-	bm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	bm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	bm.albedo_texture = U.tex("glow")
-	bm.albedo_color = Color(0.55, 0.75, 0.9, 0.16)
+	# facho visível da Lanterna. Antes era um material comum "somar luz", mas no site (modo de compatibilidade)
+	# ele aparecia como uma mancha escura contra o céu da torre; com shader próprio (igual ao Escudo) fica certo.
+	var bsh := Shader.new()
+	bsh.code = """shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled, shadows_disabled;
+uniform float k = 1.0;
+void fragment() {
+	float along = clamp(1.0 - UV.y, 0.0, 1.0);
+	float face = pow(abs(dot(NORMAL, VIEW)), 1.6);
+	ALBEDO = vec3(0.55, 0.75, 0.9) * face * (0.15 + 0.85 * along * along) * 0.22 * k;
+}"""
+	var bm := ShaderMaterial.new()
+	bm.shader = bsh
 	beam_mesh.material_override = bm
 	beam_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	beam_mesh.visible = false
@@ -241,7 +246,7 @@ func _update_powers(dt: float) -> void:
 		beam_mesh.global_position = src + fwd * 4.0
 		beam_mesh.look_at(src + fwd * 9.0, Vector3.UP)
 		beam_mesh.rotate_object_local(Vector3.RIGHT, PI / 2)
-		(beam_mesh.material_override as StandardMaterial3D).albedo_color.a = 0.16 * lk
+		(beam_mesh.material_override as ShaderMaterial).set_shader_parameter("k", lk)
 	elif arm1.reach != null:
 		arm1.reach = null
 	# escudo
@@ -370,8 +375,18 @@ func _update_walk(dt: float) -> void:
 	var moving := m.length() > 0.1
 	if moving:
 		var target := atan2(m.x, m.y)
-		yaw = G.lerp_ang(yaw, target, dt * 12.0)
+		yaw = G.lerp_ang(yaw, target, dt * (13.0 if on_ground else 8.0))
 	body.rotation.y = yaw
+	# acelera e freia rápido, mas não de uma vez: o corpo tem "peso" e as curvas ficam redondas
+	var want := m * sp
+	var acc := 0.0
+	if on_ground:
+		acc = 30.0 if moving else 40.0
+		if moving and want.dot(hv) < 0.0:
+			acc = 60.0          # virou para trás: freia forte
+	else:
+		acc = 22.0 if moving else 5.0
+	hv = hv.move_toward(want, acc * dt)
 	# beirada tem prioridade sobre o gancho automático (antes o gancho "roubava" o pulo perto do armário)
 	if not on_ground and vy < 4.0 and climb_cd <= 0.0 and G.can_act() and moving:
 		_try_ledge(m.x, m.y)
@@ -417,7 +432,7 @@ func _update_walk(dt: float) -> void:
 	if glide:
 		vy = maxf(vy, -2.2)
 	_show_wings(glide)
-	velocity = Vector3(m.x * sp, vy, m.y * sp) + knock + Vector3(mom.x, 0, mom.z)
+	velocity = Vector3(hv.x, vy, hv.y) + knock + Vector3(mom.x, 0, mom.z)
 	if dash_t > 0.0:
 		# Impulso: o braço empurra o herói para a frente, rápido e reto
 		dash_t -= dt
@@ -444,9 +459,11 @@ func _update_walk(dt: float) -> void:
 			squash = 0.25
 		else:
 			if not on_ground and impact > 4.0:
-				squash = 0.12
+				squash = 0.12 if impact < 9.0 else 0.22
 				RG.land = minf(1.0, impact / 12.0)
 				Sfx.play("step")
+				if impact > 8.5:
+					G.main.dust(global_position, clampf(impact / 12.0, 0.7, 1.3))
 			vy = 0.0 if vy < 0.0 else vy
 			if vy <= 0.0:
 				on_ground = true
@@ -461,14 +478,14 @@ func _update_walk(dt: float) -> void:
 	climb_cd -= dt
 	if not on_ground and vy < 4.0 and climb_cd <= 0.0 and G.can_act() and moving:
 		_try_ledge(m.x, m.y)
-	walk_ph += dt * ((7.0 if G.sneaking else 11.0) if moving and on_ground else 0.0)
+	spd = minf(1.0, hv.length() / sp) if hv.length() > 0.05 else 0.0
+	walk_ph += dt * ((7.0 if G.sneaking else 11.0) * maxf(spd, 0.35) if moving and on_ground else 0.0)
 	if moving and on_ground:
 		var ph := int(walk_ph / PI)
 		if ph != step_ph:
 			step_ph = ph
 			if not G.sneaking:
 				Sfx.play("step", randf_range(0.9, 1.1))
-	spd = minf(1.0, m.length()) if moving else 0.0
 	squash = maxf(0.0, squash - dt)
 	if invuln > 0.0:
 		invuln -= dt
@@ -608,6 +625,7 @@ func _start_climb(L: Dictionary) -> void:
 	var dur := 0.6 + clampf((c.top - p.y - 1.6) * 0.12, 0.0, 0.25)
 	climb = {"t": 0.0, "dur": dur, "from": p, "hang": hang_p, "to": L.to}
 	vy = 0.0
+	hv = Vector2.ZERO
 	mom = Vector3.ZERO
 	knock = Vector3.ZERO
 	yaw = atan2(L.nx, L.nz)
@@ -684,6 +702,7 @@ func start_zip(r: Dictionary) -> void:
 	var dir := Vector3(to.x - from.x, 0, to.z - from.z).normalized()
 	zip = {"t": 0.0, "dur": clampf(dist * 0.11, 0.35, 0.9), "from": from, "to": to, "ctrl": ctrl, "ring": r, "dir": dir}
 	vy = 0.0
+	hv = Vector2.ZERO
 	armh.reach = r.pos
 	Sfx.play("hook")
 	yaw = atan2(to.x - from.x, to.z - from.z)
@@ -715,6 +734,7 @@ func start_hang(r: Dictionary, vx: float, vz: float) -> void:
 		o = o.normalized() * HANG_L * 0.9
 	hang = {"ring": r, "ox": o.x, "oz": o.z, "vx": vx, "vz": vz, "t": 0.0, "along": 0.0}
 	vy = 0.0
+	hv = Vector2.ZERO
 	mom = Vector3.ZERO
 	on_ground = false
 	jumps = 0
@@ -892,6 +912,7 @@ func _show_wings(on: bool) -> void:
 
 func reset_moves() -> void:
 	knock = Vector3.ZERO
+	hv = Vector2.ZERO
 	zip = null
 	hang = null
 	climb = null
@@ -963,3 +984,18 @@ func _animate(dt: float) -> void:
 		h.play("Idle", 0.25)
 	h.arms_up = lerpf(h.arms_up, up, minf(1.0, dt * 12.0))
 	h.tick(dt)
+	# corpo vivo: inclina para dentro das curvas, para a frente ao arrancar e "amassa" um pouco ao cair
+	var free := on_ground and climb == null and hang == null and zip == null and dash_t <= 0.0
+	var rate := angle_difference(float(RG.prev_yaw), yaw) / maxf(dt, 0.001)
+	RG.prev_yaw = yaw
+	var roll_t := clampf(-rate * 0.03 * spd, -0.15, 0.15) if free else 0.0
+	RG.roll = lerpf(float(RG.roll), roll_t, minf(1.0, dt * 8.0))
+	var acc_v := (spd - float(RG.get("prev_spd", 0.0))) / maxf(dt, 0.001)
+	RG.prev_spd = spd
+	var pitch_t := clampf(acc_v * 0.012, -0.07, 0.09) if free else 0.0
+	RG.pitch = lerpf(float(RG.get("pitch", 0.0)), pitch_t, minf(1.0, dt * 6.0))
+	body.rotation.x = RG.pitch
+	body.rotation.z = RG.roll
+	var sq := clampf(squash / 0.25, 0.0, 1.0)
+	sq = sin(sq * PI * 0.5) * 0.09 if free else 0.0
+	body.scale = Vector3(1.0 + sq * 0.5, 1.0 - sq, 1.0 + sq * 0.5)

@@ -162,6 +162,7 @@ func _shell() -> void:
 	_block(6.5, XE, Z1, ZW, 0.0, FY, floor_m)
 	# teto
 	_box(Vector3(X((XA + XE) / 2.0), TOP + 0.2, (Z0 + ZW) / 2.0), Vector3(XE - XA + 0.8, 0.4, ZW - Z0 + 0.8), ceil_m, false)
+	_solid(XA - 0.4, XE + 0.4, Z0 - 0.4, ZW + 0.4, TOP, TOP + 0.4, {"off": true, "noclimb": true, "name": "teto"})     # a câmera não passa do teto
 	# paredes de fora
 	_block(XA - 0.4, XA, Z0, ZW, FY, TOP, wall_m)
 	_block(XE, XE + 0.4, Z0, ZW, FY, TOP, wall_m)
