@@ -741,7 +741,7 @@ func start_hang(r: Dictionary, vx: float, vz: float) -> void:
 	armh.reach = rp
 	Sfx.tone(900, 1400, 0.08, "sq", 0.04)
 	G.main.burst(rp, Color("#ffd23f"), 6, 1.5)
-	G.main.once_say("hangTip", "Mestra M.", "Pendurado! Use o direcional para balançar. Aperte Pular para soltar e voar longe. Se continuar SEGURANDO o Pular, o braço pega o próximo gancho.", 5.0)
+	G.main.once_say("hangTip", "Mestra M.", "Pendurado! Use o direcional para balançar. Aperte {pular} para soltar e voar longe. Se continuar SEGURANDO {pular}, o braço pega o próximo gancho.", 5.0)
 
 
 func release_hang(jump: bool) -> void:

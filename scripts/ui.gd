@@ -61,6 +61,10 @@ var shop_coins: Label
 var top_r: HBoxContainer
 var snd_btn: Button
 var qual_btn: Button
+var help_l: Label
+var nav_root: Control        # janela (ou menu) que o controle está navegando agora
+var nav_t := 0.0             # há quanto tempo ela abriu
+var nav_pad := false
 var toast_t := 0.0
 var ban_t := 0.0
 var touch_br: Control        # botões de toque do canto direito
@@ -205,7 +209,11 @@ func _theme() -> Theme:
 	t.set_stylebox("hover", "Button", bh)
 	t.set_stylebox("pressed", "Button", bp)
 	t.set_stylebox("disabled", "Button", bd)
-	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	# escolhido com o controle de videogame: moldura branca em volta do botão
+	var bf := _sb(Color(1, 1, 1, 0.12), 20, 5, Color.WHITE, 0)
+	bf.set_expand_margin_all(6)
+	t.set_stylebox("focus", "Button", bf)
+	t.set_color("font_focus_color", "Button", Color.WHITE)
 	t.set_font("font", "Button", font_b)
 	t.set_font_size("font_size", "Button", 22)
 	t.set_color("font_color", "Button", Color.WHITE)
@@ -257,6 +265,7 @@ func B(txt: String, cb: Callable, col := PINK) -> Button:
 		if col.get_luminance() > 0.6:
 			b.add_theme_color_override("font_color", INK)
 			b.add_theme_color_override("font_hover_color", INK)
+			b.add_theme_color_override("font_focus_color", INK)
 			b.add_theme_color_override("font_pressed_color", INK)
 	b.pressed.connect(func(): Sfx.play("pop"); cb.call())
 	b.focus_mode = Control.FOCUS_NONE
@@ -461,7 +470,7 @@ func set_boss(v: float) -> void:
 
 
 func set_obj(t: String) -> void:
-	obj_l.text = t
+	obj_l.text = G.tx(t)
 
 
 # ---------------------------------------------------------------- mensagens
@@ -540,7 +549,7 @@ func show_more(on: bool) -> void:
 	if not on:
 		dlg_more.text = ""
 		return
-	dlg_more.text = ("Toque para continuar  »" if G.touch else "Clique ou aperte Espaço para continuar  »")
+	dlg_more.text = (G.tx("Aperte {pular} para continuar  »") if G.pad else "Toque para continuar  »" if G.touch else "Clique ou aperte Espaço para continuar  »")
 
 
 func hide_dialog() -> void:
@@ -551,9 +560,9 @@ func set_prompt(t: String, hint := false) -> void:
 	if t == "" or dlg.visible:
 		prompt_l.text = ""
 	elif hint:
-		prompt_l.text = t
+		prompt_l.text = G.tx(t)
 	else:
-		prompt_l.text = ("Usar: " if G.touch else "[F] ") + t
+		prompt_l.text = ("Usar: " if G.touch and not G.pad else "[%s] " % G.btn("usar")) + t
 
 
 func set_alarm(a: float) -> void:
@@ -565,6 +574,7 @@ func _process(dt: float) -> void:
 	if hud_box.visible and G.touch:
 		touch_box.visible = not G.reading
 	_layout_dialog()
+	_nav_update(dt)
 	for k in modals:
 		if modals[k].wrap.visible:
 			_fit(modals[k].panel)
@@ -578,6 +588,107 @@ func _process(dt: float) -> void:
 		ban_t -= dt
 		if ban_t <= 0.0:
 			create_tween().tween_property(banner_box, "modulate:a", 0.0, 0.5)
+
+
+# ---------------------------------------------------------------- controle de videogame nas janelas
+const HELP_KB := "WASD ou setas: andar · Espaço: pular (segure perto de um gancho para agarrar)\nF: usar e pegar · Clique ou J: braço mecânico\nShift ou C: agachar · Q: poder · Tab: trocar poder · O: oficina · G: gráficos\nArraste o mouse ou Z/X: girar a câmera · Enter ou clique: passar as falas · Controle de videogame também funciona\nNo celular aparecem botões na tela."
+const HELP_PAD := "Direcional: escolher · {pular}: confirmar · {comecar}: começar o jogo\nAnalógico esquerdo: andar · Analógico direito: girar a câmera\n{pular}: pular (segure perto de um gancho para agarrar) · {usar}: usar e pegar\n{braco}: braço mecânico · {agachar}: agachar · {poder}: poder · {trocar}: trocar poder\nO nome do herói é digitado no teclado."
+
+
+## Botões que o controle pode escolher dentro da janela (também os apagados da Oficina, para a lista rolar).
+func _nav_buttons(n: Node, out: Array[Button]) -> void:
+	for c in n.get_children():
+		if c.is_queued_for_deletion():
+			continue
+		if c is Button and c.is_visible_in_tree():
+			out.append(c)
+		_nav_buttons(c, out)
+
+
+## Com o controle em uso, a janela aberta sempre tem um botão escolhido (moldura branca):
+## o direcional troca e o botão de pular confirma. Com mouse, teclado ou toque nada muda.
+func _nav_update(dt: float) -> void:
+	var now: Control = menu if menu.visible else null
+	for k in modals:
+		if modals[k].wrap.visible:
+			now = modals[k].wrap
+	nav_t += dt
+	if now != nav_root:
+		nav_root = now
+		nav_t = 0.0
+	if G.pad != nav_pad:
+		nav_pad = G.pad
+		help_l.text = G.tx(HELP_PAD) if G.pad else HELP_KB
+		if dlg_more.text != "":
+			show_more(true)
+	var own := get_viewport().gui_get_focus_owner()
+	if not G.pad:
+		if own is Button:
+			own.release_focus()
+			for b in _nav_list(nav_root):
+				b.focus_mode = Control.FOCUS_NONE
+		return
+	if nav_root == null:
+		return
+	if own is Button and nav_root.is_ancestor_of(own) and not own.is_queued_for_deletion():
+		return
+	# espera um pouquinho: quem está apertando pular ou atacar não fecha a janela sem querer
+	if nav_root != menu and nav_t < 0.5:
+		return
+	var list := _nav_list(nav_root)
+	if list.is_empty():
+		return
+	var pick := list[0]
+	for b in list:
+		b.focus_mode = Control.FOCUS_ALL
+	_nav_links(list)
+	if nav_root != menu:
+		for b in list:
+			if not b.disabled:
+				pick = b
+				break
+		if nav_root == modals.lvlcard.wrap:
+			pick = list[-1]      # "Próximo nível"
+	pick.grab_focus()
+
+
+## Liga os botões por fileiras (cima/baixo vai para o mais perto da outra fileira). O Godot sozinho
+## não chega nos botões que estão escondidos na parte da lista que ainda não rolou.
+func _nav_links(list: Array[Button]) -> void:
+	var rows: Array = []
+	var order := list.duplicate()
+	order.sort_custom(func(a, b): return a.global_position.y < b.global_position.y)
+	for b in order:
+		if rows.is_empty() or absf(b.global_position.y - rows[-1][0].global_position.y) > 14.0:
+			rows.append([])
+		rows[-1].append(b)
+	for r in rows.size():
+		rows[r].sort_custom(func(a, b): return a.global_position.x < b.global_position.x)
+	for r in rows.size():
+		for i in rows[r].size():
+			var b: Button = rows[r][i]
+			b.focus_neighbor_left = rows[r][maxi(i - 1, 0)].get_path()
+			b.focus_neighbor_right = rows[r][mini(i + 1, rows[r].size() - 1)].get_path()
+			b.focus_neighbor_top = _nav_near(b, rows[maxi(r - 1, 0)]).get_path()
+			b.focus_neighbor_bottom = _nav_near(b, rows[mini(r + 1, rows.size() - 1)]).get_path()
+
+
+func _nav_near(b: Button, row: Array) -> Button:
+	if b in row:
+		return b
+	var x := b.get_global_rect().get_center().x
+	var best: Button = row[0]
+	for o in row:
+		if absf(o.get_global_rect().get_center().x - x) < absf(best.get_global_rect().get_center().x - x):
+			best = o
+	return best
+
+
+func _nav_list(n: Control) -> Array[Button]:
+	var out: Array[Button] = []
+	if n != null:
+		_nav_buttons(n, out)
+	return out
 
 
 # ---------------------------------------------------------------- toque (celular/tablet)
@@ -710,7 +821,7 @@ func update_power(pl: Node) -> void:
 	if not pw_box.visible or G.power == "":
 		return
 	var info: Dictionary = G.POWER_INFO[G.power]
-	pw_name.text = info.name + ("" if G.touch else "  [Q]")
+	pw_name.text = info.name + ("" if G.touch and not G.pad else "  [%s]" % G.btn("poder"))
 	pw_name.add_theme_color_override("font_color", info.col)
 	pw_bar.value = pl.power_frac(G.power) * 100.0
 	pw_swap.visible = G.powers.size() > 1
@@ -735,6 +846,7 @@ func _menu() -> void:
 	menu_panel = p
 	var sc := ScrollContainer.new()
 	menu_scroll = sc
+	sc.follow_focus = true
 	sc.custom_minimum_size = Vector2(500, 640)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	p.add_child(sc)
@@ -751,6 +863,7 @@ func _menu() -> void:
 	name_edit = LineEdit.new()
 	name_edit.placeholder_text = "Tomtom"
 	name_edit.max_length = 14
+	name_edit.focus_mode = Control.FOCUS_CLICK     # o nome é digitado no teclado; o controle passa direto
 	name_edit.text_submitted.connect(func(_t): start_pressed.emit())
 	v.add_child(name_edit)
 	_choice(v, "Gênero", "gender", true)
@@ -761,7 +874,8 @@ func _menu() -> void:
 	var go := B("Começar!", func(): start_pressed.emit(), YEL)
 	go.add_theme_font_size_override("font_size", 30)
 	v.add_child(go)
-	var help := L("WASD ou setas: andar · Espaço: pular (segure perto de um gancho para agarrar)\nF: usar e pegar · Clique ou J: braço mecânico\nShift ou C: agachar · Q: poder · Tab: trocar poder · O: oficina · G: gráficos\nArraste o mouse ou Z/X: girar a câmera · Enter ou clique: passar as falas · Controle de videogame também funciona\nNo celular aparecem botões na tela.", 16, Color("#d8d0ff"))
+	var help := L(HELP_KB, 16, Color("#d8d0ff"))
+	help_l = help
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help.custom_minimum_size = Vector2(460, 0)
 	v.add_child(help)
@@ -980,6 +1094,7 @@ func _modals() -> void:
 	shop_coins.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(shop_coins)
 	var ssc := ScrollContainer.new()
+	ssc.follow_focus = true
 	ssc.custom_minimum_size = Vector2(600, 380)
 	ssc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	v.add_child(ssc)
@@ -1037,7 +1152,7 @@ func render_shop(items: Array) -> void:
 		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(tv)
 		tv.add_child(L(it.name, 24, YEL, true))
-		var d := L(it.desc, 18, Color("#e8e0ff"))
+		var d := L(G.tx(it.desc), 18, Color("#e8e0ff"))
 		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		d.custom_minimum_size = Vector2(300, 0)
 		tv.add_child(d)

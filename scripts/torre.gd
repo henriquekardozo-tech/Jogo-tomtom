@@ -650,7 +650,7 @@ func enter() -> void:
 		main.say("{n}", "Lá em cima?! É muito alto, mãe... minha barriga gelou.", 3.2)
 		main.say(M, "Medo de altura é o seu corpo cuidando de você. A gente não briga com ele: a gente vai com cuidado.", 4.6)
 		main.say(M, "Eu sou engenheira e já subi em muita torre. Eu seguro a corda de segurança aqui embaixo. Pode confiar.", 4.6)
-		main.say(M, "Olhe sempre para o próximo passo, não para baixo. E quando o vento vier, abaixe (Shift ou C) para ficar firme.", 5.0)
+		main.say(M, "Olhe sempre para o próximo passo, não para baixo. E quando o vento vier, abaixe ({agachar}) para ficar firme.", 5.0)
 		main.say("???", "Uuuuuh... ninguém sobe na MINHA torre! Eu sou a Vertigem!", 3.4, func():
 			V.pos = Vector3(TX + 7.0, 6.0, -3.0)
 			start_fight()
@@ -687,7 +687,7 @@ func _objective() -> void:
 		main.ui.set_obj("Atravesse a Ponte das Nuvens (a Lanterna mostra as falsas)")
 		main.marker_pts = [deck.pos + Vector3(0, 2.4, 0)]
 	elif stage == "final":
-		main.ui.set_obj("Bloqueie com o Escudo (Q) e acerte a Vertigem quando ela cansar")
+		main.ui.set_obj("Bloqueie com o Escudo ({poder}) e acerte a Vertigem quando ela cansar")
 		main.marker_pts = []
 	elif stage == "topo":
 		main.ui.set_obj("Acenda a luz da antena, no topo da torre")
@@ -825,7 +825,7 @@ func _start_final() -> void:
 	main.ui.set_boss(1.0)
 	(main.ui.boss_box.get_child(0) as Label).text = "A VERTIGEM (NO TOPO)"
 	main.say("Vertigem", "Você chegou ao MEU topo?! Agora eu vou soprar com tudo e deixar você tonto!", 3.6)
-	main.say("Mestra", "Use o Escudo (Q, troque com Tab) quando ela soprar ou jogar as nuvens tontas. Quando ela cansar, ela desce: aí é a sua vez!", 5.4)
+	main.say("Mestra", "Use o Escudo ({poder}, troque com {trocar}) quando ela soprar ou jogar as nuvens tontas. Quando ela cansar, ela desce: aí é a sua vez!", 5.4)
 	_objective()
 
 
@@ -940,7 +940,7 @@ func update(dt: float) -> void:
 			if falls == 1:
 				main.say("Mestra", "Te peguei! A corda segurou. Caiu? Tudo bem. Respira e continua.", 3.6)
 			elif falls == 3:
-				main.say("Mestra", "Dica: quando a Vertigem encher as bochechas, abaixe (Shift ou C) até o vento passar.", 4.2)
+				main.say("Mestra", "Dica: quando a Vertigem encher as bochechas, abaixe ({agachar}) até o vento passar.", 4.2)
 	else:
 		fall_t = 0.0
 	_update_shaky(dt, pp)
@@ -1081,7 +1081,7 @@ func _update_final(dt: float, pp: Vector3) -> void:
 				var dir := Vector3(pp.x - (V.pos as Vector3).x, 0, pp.z - (V.pos as Vector3).z).normalized()
 				gust = {"phase": "puxa", "t": 1.1, "dir": dir}
 				Sfx.play("huh")
-				main.once_toast("gustTop", "Rajada! Escudo (Q) ou abaixe (Shift ou C)")
+				main.once_toast("gustTop", "Rajada! Escudo ({poder}) ou abaixe ({agachar})")
 			return
 		gust.t -= dt
 		var gd: Vector3 = gust.dir
@@ -1289,7 +1289,7 @@ func _update_gust(dt: float, pp: Vector3) -> void:
 			var tang := Vector3(radial.z, 0, -radial.x) * (1.0 if randf() < 0.5 else -1.0)
 			gust = {"phase": "puxa", "t": 1.4, "dir": (tang * 0.85 + radial * 0.35).normalized()}
 			Sfx.play("huh")
-			main.once_toast("gust", "Rajada vindo! Abaixe (Shift ou C) para ficar firme")
+			main.once_toast("gust", "Rajada vindo! Abaixe ({agachar}) para ficar firme")
 		return
 	gust.t -= dt
 	var dir: Vector3 = gust.dir

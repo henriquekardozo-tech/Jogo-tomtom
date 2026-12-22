@@ -32,7 +32,7 @@ const CARDS := {
 		"q": "O que a Amelia pilotava?",
 		"opts": ["Um avião", "Um navio", "Um trem"],
 		"power": "Asas da Amelia",
-		"desc": "No ar, SEGURE o Pular (longe dos ganchos) e você plana devagarinho, com asas na mochila.",
+		"desc": "No ar, SEGURE {pular} (longe dos ganchos) e você plana devagarinho, com asas na mochila.",
 	},
 	"jaqueline": {
 		"area": "casa", "pos": Vector3(-45.9, 0.0, 0.2),
