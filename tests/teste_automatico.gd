@@ -1,9 +1,11 @@
 extends Node
 ## Teste automático: joga a fase inteira sozinho (sem ninguém no controle) e confere se nada quebra.
 ## (quarto, casa, laboratório e o chefe 2 na Torre do Vento)
+## Com CONTROLE=1 todas as ações, falas, janelas e compras são feitas com os botões do controle de videogame.
 ## Rodar:  godot --headless res://tests/teste_automatico.tscn
 
 var main: Node3D
+var PAD := OS.get_environment("CONTROLE") != ""     # joga tudo com botões de verdade do controle
 var step := 0
 var t := 0.0
 var log_lines: Array[String] = []
@@ -14,7 +16,7 @@ func _ready() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	main.perf_off = true      # teste: não muda os gráficos sozinho
-	main.talk_auto = true     # teste: as falas passam sozinhas
+	main.talk_auto = not PAD     # teste: as falas passam sozinhas
 
 
 func say(s: String) -> void:
@@ -36,12 +38,153 @@ func wait_phase(ph: String, max_t: float) -> bool:
 var total := 0.0
 
 
+# ---------------------------------------------------------------- ações (função direta ou botão do controle)
+func _send(e: InputEvent) -> void:
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
+func _pad_btn(b: JoyButton, down: bool) -> void:
+	var e := InputEventJoypadButton.new()
+	e.button_index = b
+	e.pressed = down
+	_send(e)
+
+
+func pad(b: JoyButton) -> void:
+	_pad_btn(b, true)
+	_pad_btn(b, false)
+
+
+func _pad_axis(a: JoyAxis, v: float) -> void:
+	var e := InputEventJoypadMotion.new()
+	e.axis = a
+	e.axis_value = v
+	_send(e)
+
+
+func do_use() -> void:
+	if PAD:
+		pad(JOY_BUTTON_Y)
+	else:
+		main.interact()
+
+
+func do_arm() -> void:
+	if PAD:
+		pad(JOY_BUTTON_X)
+	else:
+		main.attack()
+
+
+func do_jump() -> void:
+	if not PAD:
+		main.player.jump_press()
+	elif Input.is_action_pressed("pular"):
+		_pad_btn(JOY_BUTTON_A, false)      # solta e aperta de novo, sem parar de segurar
+		_pad_btn(JOY_BUTTON_A, true)
+	else:
+		pad(JOY_BUTTON_A)
+
+
+func do_hold(on: bool) -> void:
+	if PAD:
+		_pad_btn(JOY_BUTTON_A, on)
+	else:
+		main.test_jump_hold = on
+
+
+func do_move(x: float) -> void:
+	if PAD:
+		_pad_axis(JOY_AXIS_LEFT_X, x)
+	else:
+		main.test_move = Vector2(x, 0)
+
+
+func do_power() -> void:
+	if PAD:
+		_pad_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+		_pad_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	else:
+		main.player.use_power()
+
+
+func choose(p: String) -> void:
+	if not PAD:
+		G.power = p
+		return
+	for i in 3:
+		if G.power != p:
+			_pad_axis(JOY_AXIS_TRIGGER_LEFT, 1.0)
+			_pad_axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
+
+
+## Espera a janela aceitar o controle (meio segundo) e devolve o botão com a moldura.
+func _focus() -> Button:
+	main.ui._nav_update(0.0)
+	main.ui._nav_update(1.0)
+	return get_viewport().gui_get_focus_owner() as Button
+
+
+func do_ok(id: String) -> void:
+	if PAD:
+		check(_focus() != null, "a janela tem um botão escolhido para o controle")
+		pad(JOY_BUTTON_A)
+	elif id == "letter":
+		main.letter_ok()
+	else:
+		main.power_ok()
+
+
+func do_pick(txt: String) -> void:
+	if not PAD:
+		if txt == "Abrir a Oficina":
+			main.lvlcard_shop()
+		else:
+			main.lvlcard_go()
+		return
+	for i in 3:
+		if _focus() != null and _focus().text != txt:
+			pad(JOY_BUTTON_DPAD_LEFT)
+	pad(JOY_BUTTON_A)
+
+
+func do_buy(id: String) -> void:
+	if not PAD:
+		main.buy(id)
+		return
+	var before: int = G.owned(id)
+	var item: String
+	for s in main.SHOP:
+		if s.id == id:
+			item = s.name
+	for i in 10:
+		var f := _focus()
+		if f != null and f.get_meta("item", "") == item:
+			pad(JOY_BUTTON_A)
+			break
+		pad(JOY_BUTTON_DPAD_DOWN)
+	check(G.owned(id) == before + 1, "comprou com o controle: " + item)
+
+
+func do_back() -> void:
+	if PAD:
+		pad(JOY_BUTTON_B)
+	else:
+		main.close_shop()
+
+
 func _process(dt: float) -> void:
 	t += dt
 	total += dt
 	if total > 800.0:
 		say("FALHOU  o teste demorou demais (parou no passo %d, fase '%s')" % [step, G.phase])
 		get_tree().quit(1)
+		return
+	# com o controle as falas não passam sozinhas: alguém tem que apertar X
+	if PAD and main.reading():
+		t -= dt
+		do_jump()
 		return
 	# acelera as falas
 	if main.d_cur != null:
@@ -54,7 +197,10 @@ func _process(dt: float) -> void:
 		0:
 			if t > 0.5:
 				main.ui.name_edit.text = "Teste"
-				main.start_game()
+				if PAD:
+					pad(JOY_BUTTON_START)
+				else:
+					main.start_game()
 				check(G.phase == "explore", "começou no nível 1")
 				_next()
 		1:
@@ -65,9 +211,9 @@ func _process(dt: float) -> void:
 			if t > 0.3:
 				var it = main.nearest_inter()
 				check(it != null and it.label == "Ler a carta", "carta aparece para ler")
-				main.interact()
+				do_use()
 				check(G.phase == "letter", "carta aberta")
-				main.letter_ok()
+				do_ok("letter")
 				_next()
 		3:
 			if main.pkg_s.landed or t > 6.0:
@@ -76,13 +222,13 @@ func _process(dt: float) -> void:
 				_next()
 		4:
 			if t > 0.3:
-				main.interact()
+				do_use()
 				check(G.phase == "opening", "pacote aberto")
 				_next()
 		5:
 			if G.phase == "power" or t > 5.0:
 				check(G.phase == "power", "janela de novo poder")
-				main.power_ok()
+				do_ok("power")
 				check(G.phase == "training" and G.has_arm, "ganhou o braço e está treinando")
 				_next()
 		6:
@@ -90,7 +236,7 @@ func _process(dt: float) -> void:
 			for tw in main.towers:
 				if tw.alive:
 					main.player.global_position = tw.pos + Vector3(0, 0, 1.2)
-					main.attack()
+					do_arm()
 					break
 			if G.phase != "training" or t > 10.0:
 				check(G.phase in ["explore2", "lvlcard"], "torres derrubadas")
@@ -99,12 +245,20 @@ func _process(dt: float) -> void:
 			if G.phase == "lvlcard" or t > 6.0:
 				check(G.phase == "lvlcard", "fim do nível 1")
 				G.coins = 200
-				main.lvlcard_shop()
+				do_pick("Abrir a Oficina")
 				check(G.phase == "shop", "oficina aberta")
-				for id in ["jump2", "arm2", "hook", "grab", "heart", "heart", "magnet"]:
-					main.buy(id)
+				buying = ["jump2", "arm2", "hook", "grab", "heart", "heart", "magnet"]
+				step = 70
+				t = 0.0
+		70:
+			# uma compra de cada vez: a lista da Oficina é refeita depois de cada uma
+			if t > 0.15 and not buying.is_empty():
+				do_buy(buying.pop_front())
+				t = 0.0
+			elif t > 0.15:
 				check(main.arm_count() == 4, "4 braços depois da oficina")
-				main.close_shop()
+				do_back()
+				step = 7
 				_next()
 		8:
 			if G.phase == "stealth" or t > 12.0:
@@ -114,8 +268,8 @@ func _process(dt: float) -> void:
 			# testa gancho: pula e SEGURA o pulo perto de um gancho -> o braço agarra
 			main.player.reset_moves()
 			main.player.global_position = Vector3(-0.5, 0, 4.5)
-			main.test_jump_hold = true
-			main.player.jump_press()
+			do_hold(true)
+			do_jump()
 			_next()
 		10:
 			if t > 1.6:
@@ -123,13 +277,13 @@ func _process(dt: float) -> void:
 				var it2 = main.nearest_inter()
 				check(it2 != null and it2.get("hint", false), "dica de como soltar e pegar o próximo gancho")
 				first_ring = main.player.hang.ring if main.player.hang != null else null
-				main.player.jump_press()      # solta, mas continua segurando
+				do_jump()      # solta, mas continua segurando
 				_next()
 		11:
 			if t > 1.8:
 				check(main.player.hang != null and main.player.hang.ring != first_ring, "continuou segurando e pegou o próximo gancho")
-				main.test_jump_hold = false
-				main.player.jump_press()
+				do_hold(false)
+				do_jump()
 				_next()
 		12:
 			if t > 0.15:
@@ -139,16 +293,16 @@ func _process(dt: float) -> void:
 				main.cam_yaw = 0.0
 				main.player.cam_yaw = 0.0     # (a câmera só passa o giro para o herói depois do passo dele)
 				main.player.global_position = Vector3(7.0, 0, -0.3)
-				main.test_move = Vector2(1, 0)
+				do_move(1.0)
 				_next()
 		50:
 			if t > 0.4 and not pressed:
 				pressed = true
-				main.player.jump_press()
+				do_jump()
 			if t > 2.0:
 				var y: float = main.player.global_position.y
 				check(absf(y - 1.2) < 0.15, "escalou a escrivaninha (altura %.2f)" % y)
-				main.test_move = Vector2.ZERO
+				do_move(0.0)
 				# quicar na cama
 				main.player.global_position = Vector3(-4.4, 1.05, -5.6)
 				main.player.vy = 0.0
@@ -158,7 +312,7 @@ func _process(dt: float) -> void:
 		51:
 			if t > 0.5 and not pressed:
 				pressed = true
-				main.player.jump_press()
+				do_jump()
 			if t > 0.6 and t < 1.6:
 				maxy = maxf(maxy, main.player.global_position.y)
 			if t > 2.5:
@@ -180,7 +334,7 @@ func _process(dt: float) -> void:
 		14:
 			if G.phase == "lvlcard" or t > 15.0:
 				check(G.phase == "lvlcard", "fim do nível 2")
-				main.lvlcard_go()
+				do_pick("Próximo nível")
 				_next()
 		15:
 			if G.phase == "fight" or t > 20.0:
@@ -199,7 +353,7 @@ func _process(dt: float) -> void:
 				main.hit_trovao()
 			if main.boss.stun > 0.0:
 				main.player.global_position = main.boss.pos + Vector3(0, 0, 1.6)
-				main.attack()
+				do_arm()
 			if G.phase != "fight" or t > 40.0:
 				check(G.phase == "win" or G.phase == "free", "Sombra derrotada")
 				_next()
@@ -210,7 +364,7 @@ func _process(dt: float) -> void:
 				_next()
 		18:
 			if t > 0.3:
-				main.interact()
+				do_use()
 				_next()
 		19:
 			if G.phase == "casa" or t > 5.0:
@@ -225,7 +379,7 @@ func _process(dt: float) -> void:
 			if t > 0.3:
 				var it = main.nearest_inter()
 				check(it != null and it.label == "Conversar com a mamãe", "dá para conversar com a mamãe")
-				main.interact()
+				do_use()
 				_next()
 		22:
 			# a mamãe (a Mestra) vai sozinha, enfrenta as sombras e religa a luz
@@ -242,7 +396,7 @@ func _process(dt: float) -> void:
 		23:
 			if G.phase == "power" or t > 60.0:
 				check(G.phase == "power", "Mestra ensina o primeiro poder")
-				main.power_ok()
+				do_ok("power")
 				check(main.lab.stage == "dash" and "dash" in G.powers, "aprendeu o Impulso")
 				_next()
 		24:
@@ -258,14 +412,14 @@ func _process(dt: float) -> void:
 				main.player.body.rotation.y = PI / 2
 			if t > 1.6 and not dashed:
 				dashed = true
-				main.player.use_power()
+				do_power()
 			if L.wall_broken or t > 6.0:
 				check(L.wall_broken, "o Impulso derrubou a parede de caixas")
 				_next()
 		25:
 			if G.phase == "power" or t > 30.0:
 				check(G.phase == "power", "Mestra ensina a Lanterna")
-				main.power_ok()
+				do_ok("power")
 				check(main.lab.stage == "luz" and G.power == "luz", "aprendeu a Lanterna")
 				_next()
 		26:
@@ -284,14 +438,14 @@ func _process(dt: float) -> void:
 				main.player.body.rotation.y = yw
 				if main.player.light_t <= 0.0:
 					main.player.pw_cd.luz = 0.0
-					main.player.use_power()
+					do_power()
 			if L.stage != "luz" or t > 40.0:
 				check(L.stage == "luz_ok", "acendeu os 3 sensores com a Lanterna")
 				_next()
 		27:
 			if G.phase == "power" or t > 30.0:
 				check(G.phase == "power", "Mestra ensina o Escudo")
-				main.power_ok()
+				do_ok("power")
 				check(main.lab.stage == "escudo" and G.power == "escudo", "aprendeu o Escudo")
 				_next()
 		28:
@@ -299,7 +453,7 @@ func _process(dt: float) -> void:
 			main.player.global_position = Vector3(L.X(33.0), L.FY, 0.0)
 			if main.player.shield_t <= 0.2:
 				main.player.pw_cd.escudo = 0.0
-				main.player.use_power()
+				do_power()
 			if L.stage != "escudo" or t > 60.0:
 				check(L.stage == "escudo_ok", "devolveu as bolinhas e desligou os 2 canhões")
 				_next()
@@ -311,22 +465,22 @@ func _process(dt: float) -> void:
 				if pp.x < L.X(42.0):
 					main.player.global_position = Vector3(L.X(46.0), L.FY, 0.0)
 				if r.state == "dark":
-					G.power = "luz"
+					choose("luz")
 					var rp: Vector3 = r.pos
 					var yw := atan2(rp.x - pp.x, rp.z - pp.z)
 					main.player.yaw = yw
 					main.player.body.rotation.y = yw
 					if main.player.light_t <= 0.0:
 						main.player.pw_cd.luz = 0.0
-						main.player.use_power()
+						do_power()
 				elif r.state == "stun":
 					main.player.global_position = r.pos + Vector3(-1.9, 0, 0)
-					main.attack()
+					do_arm()
 				else:
-					G.power = "escudo"
+					choose("escudo")
 					if main.player.shield_t <= 0.2:
 						main.player.pw_cd.escudo = 0.0
-						main.player.use_power()
+						do_power()
 			if G.phase == "torre" or G.phase == "end" or t > 120.0:
 				check(L.stage == "fim", "venceu o Robô R-0")
 				check(L.done, "conversa final com a Mestra")
@@ -354,7 +508,7 @@ func _process(dt: float) -> void:
 					tsub = 1
 					t = 0.0
 				elif tsub == 1 and t > 0.3:
-					main.interact()
+					do_use()
 					check(b.used and T.V.state == "tonta", "Farol da Coragem %d deixa a Vertigem tonta" % (tb + 1))
 					tsub = 2
 					t = 0.0
@@ -363,7 +517,7 @@ func _process(dt: float) -> void:
 					var pp: Vector3 = main.player.global_position
 					main.player.yaw = atan2(vp.x - pp.x, vp.z - pp.z)
 					if fmod(t, 0.45) < dt:
-						main.attack()
+						do_arm()
 					if T.V.state != "tonta" or t > 8.0:
 						tb += 1
 						tsub = 0
@@ -392,7 +546,7 @@ func _process(dt: float) -> void:
 						pl.global_position = tgt
 					pl.yaw = atan2(vp.x - pl.global_position.x, vp.z - pl.global_position.z)
 					if fmod(t, 0.45) < dt:
-						main.attack()
+						do_arm()
 				if T.stage == "topo" or t > 90.0:
 					check(T.stage == "topo", "venceu a Vertigem no topo da torre")
 					tsub = 0
@@ -406,13 +560,14 @@ func _process(dt: float) -> void:
 				tsub = 1
 				t = 0.0
 			elif tsub == 1 and t > 0.6:
-				main.interact()
+				do_use()
 				tsub = 2
 			elif tsub == 2 and (G.phase == "end" or t > 40.0):
 				check(G.phase == "end", "acendeu a luz da antena: fase 1 completa (com a fase bônus e o chefe 2)")
 				_fim()
 
 
+var buying: Array = []
 var tb := 0
 var tdone := false
 var first_ring = null

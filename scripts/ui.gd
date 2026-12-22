@@ -62,6 +62,12 @@ var top_r: HBoxContainer
 var snd_btn: Button
 var qual_btn: Button
 var help_l: Label
+var legend: PanelContainer   # faixa de baixo: qual botão do controle escolhe, confirma e volta
+var legend_key := ""
+var quiz_btns: Array[Button] = []
+var pause_list: GridContainer
+var pause_snd: Button
+var pause_qual: Button
 var nav_root: Control        # janela (ou menu) que o controle está navegando agora
 var nav_t := 0.0             # há quanto tempo ela abriu
 var nav_pad := false
@@ -75,6 +81,7 @@ var dlg_layout := ""         # para refazer a caixa de fala só quando muda (cel
 
 func _ready() -> void:
 	layer = 10
+	process_mode = Node.PROCESS_MODE_ALWAYS     # a janela de pausa funciona com o jogo parado
 	font = FontVariation.new()
 	font.base_font = load("res://assets/fonts/Baloo2.ttf")
 	font.variation_opentype = {"wght": 600}
@@ -92,6 +99,14 @@ func _ready() -> void:
 	_touch()
 	_menu()
 	_modals()
+	legend = PanelContainer.new()
+	legend.add_theme_stylebox_override("panel", _sb(Color(INK, 0.92), 18, 2, Color("#7b5cff"), 16))
+	legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	legend.visible = false
+	root.add_child(legend)
+	Input.joy_connection_changed.connect(func(_d: int, on: bool):
+		if not on and G.pad and can_pause():
+			open_pause())      # a pilha do controle acabou: o jogo espera
 	get_tree().root.size_changed.connect(_on_resize)
 	_on_resize()
 
@@ -169,7 +184,7 @@ func _layout_dialog() -> void:
 func _fit(p: Control) -> void:
 	if p.size.x <= 0.0 or p.size.y <= 0.0:
 		return
-	var avail := view - Vector2(24, 24)
+	var avail := view - Vector2(24, 132 if legend.visible else 24)     # deixa livre a faixa dos botões do controle
 	var k := minf(1.0, minf(avail.x / p.size.x, avail.y / p.size.y))
 	p.pivot_offset = p.size / 2.0
 	p.scale = Vector2(k, k)
@@ -591,8 +606,8 @@ func _process(dt: float) -> void:
 
 
 # ---------------------------------------------------------------- controle de videogame nas janelas
-const HELP_KB := "WASD ou setas: andar · Espaço: pular (segure perto de um gancho para agarrar)\nF: usar e pegar · Clique ou J: braço mecânico\nShift ou C: agachar · Q: poder · Tab: trocar poder · O: oficina · G: gráficos\nArraste o mouse ou Z/X: girar a câmera · Enter ou clique: passar as falas · Controle de videogame também funciona\nNo celular aparecem botões na tela."
-const HELP_PAD := "Direcional: escolher · {pular}: confirmar · {comecar}: começar o jogo\nAnalógico esquerdo: andar · Analógico direito: girar a câmera\n{pular}: pular (segure perto de um gancho para agarrar) · {usar}: usar e pegar\n{braco}: braço mecânico · {agachar}: agachar · {poder}: poder · {trocar}: trocar poder\nO nome do herói é digitado no teclado."
+const HELP_KB := "WASD ou setas: andar · Espaço: pular (segure perto de um gancho para agarrar)\nF: usar e pegar · Clique ou J: braço mecânico\nShift ou C: agachar · Q: poder · Tab: trocar poder · O: oficina · P: pausa · G: gráficos\nArraste o mouse ou Z/X: girar a câmera · Enter ou clique: passar as falas · Controle de videogame também funciona\nNo celular aparecem botões na tela."
+const HELP_PAD := "Direcional: escolher · {pular}: confirmar · {comecar}: começar o jogo\nAnalógico esquerdo: andar · Analógico direito: girar a câmera\n{pular}: pular (segure perto de um gancho para agarrar) · {usar}: usar e pegar\n{braco}: braço mecânico · {agachar}: agachar · {poder}: poder · {trocar}: trocar poder · {oficina}: oficina · {pausa}: pausa\nO nome do herói é digitado no teclado."
 
 
 ## Botões que o controle pode escolher dentro da janela (também os apagados da Oficina, para a lista rolar).
@@ -621,6 +636,10 @@ func _nav_update(dt: float) -> void:
 		help_l.text = G.tx(HELP_PAD) if G.pad else HELP_KB
 		if dlg_more.text != "":
 			show_more(true)
+		_quiz_labels()
+		if _is_open("pause"):
+			_fill_pause()
+	_legend_update()
 	var own := get_viewport().gui_get_focus_owner()
 	if not G.pad:
 		if own is Button:
@@ -682,6 +701,133 @@ func _nav_near(b: Button, row: Array) -> Button:
 		if absf(o.get_global_rect().get_center().x - x) < absf(best.get_global_rect().get_center().x - x):
 			best = o
 	return best
+
+
+# desenhos dos botões do PlayStation (feitos por código: a fonte do jogo não tem esses símbolos)
+const ICONS := {
+	"x": '<path d="M20 20L44 44M44 20L20 44" stroke="#8fb4ff"/>',
+	"quadrado": '<rect x="19" y="19" width="26" height="26" stroke="#ff9fd6"/>',
+	"triangulo": '<path d="M32 16L47 42L17 42Z" stroke="#5df0c0"/>',
+	"bola": '<circle cx="32" cy="32" r="14" stroke="#ff8a8a"/>',
+	"direcional": '<path d="M25 12H39V25H52V39H39V52H25V39H12V25H25Z" stroke="#ffffff"/>',
+}
+var icon_tex := {}
+
+
+func icon(k: String) -> Texture2D:
+	if not icon_tex.has(k):
+		var img := Image.new()
+		img.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="#1d1442"/><g fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">%s</g></svg>' % ICONS[k])
+		icon_tex[k] = ImageTexture.create_from_image(img)
+	return icon_tex[k]
+
+
+func _is_open(id: String) -> bool:
+	return modals[id].wrap.visible
+
+
+## Faixa de baixo com os botões que valem na janela aberta.
+func _legend_update() -> void:
+	var on := G.pad and nav_root != null
+	legend.visible = on
+	if not on:
+		return
+	var back := _is_open("shop") or _is_open("pause")
+	var key := "%s %s %s %s" % [G.pad_xbox, back, _is_open("quiz"), menu.visible]
+	if key != legend_key:
+		legend_key = key
+		for c in legend.get_children():
+			legend.remove_child(c)
+			c.queue_free()
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 8)
+		legend.add_child(h)
+		_legend_item(h, "direcional", "", "Escolher")
+		_legend_item(h, "x", G.btn("pular"), "Confirmar")
+		if back:
+			_legend_item(h, "bola", G.btn("voltar"), "Voltar")
+		if menu.visible:
+			_legend_item(h, "", G.btn("comecar"), "Começar o jogo")
+		legend.reset_size()
+	var sz := legend.get_combined_minimum_size()
+	legend.size = sz
+	legend.position = Vector2((view.x - sz.x) / 2.0 + (260.0 if menu.visible and not portrait else 0.0), view.y - sz.y - 10.0)
+
+
+func _legend_item(h: HBoxContainer, ic: String, name_txt: String, txt: String) -> void:
+	if ic == "direcional" or (ic != "" and not G.pad_xbox):
+		var r := TextureRect.new()
+		r.texture = icon(ic)
+		r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		r.custom_minimum_size = Vector2(36, 36)
+		h.add_child(r)
+	else:
+		h.add_child(L(name_txt + ":", 22, YEL, true))
+	h.add_child(L(txt + "   ", 22, Color.WHITE, true))
+
+
+## Pergunta das Mestras: cada resposta tem o seu botão (Quadrado, Triângulo e Bola); X confirma a que está com a moldura.
+func _quiz_labels() -> void:
+	var ps := ["quadrado", "triangulo", "bola"]
+	var xb := ["X", "Y", "B"]
+	for i in quiz_btns.size():
+		var b := quiz_btns[i]
+		if not is_instance_valid(b) or i >= ps.size():
+			continue
+		b.icon = icon(ps[i]) if G.pad and not G.pad_xbox else null
+		b.add_theme_constant_override("icon_max_width", 40)
+		b.text = ("%s:  " % xb[i] if G.pad and G.pad_xbox else "") + String(b.get_meta("txt"))
+
+
+func _unhandled_input(e: InputEvent) -> void:
+	if not (e is InputEventJoypadButton or e is InputEventKey) or not e.pressed or e.is_echo():
+		return
+	if _is_open("pause"):
+		var back := false
+		if e is InputEventJoypadButton:
+			back = e.button_index in [JOY_BUTTON_B, JOY_BUTTON_START]
+		else:
+			back = e.physical_keycode in [KEY_P, KEY_ESCAPE]
+		if back:
+			close_pause()
+		get_viewport().set_input_as_handled()
+	elif _is_open("quiz") and e is InputEventJoypadButton and nav_t > 0.5:
+		var i: int = [JOY_BUTTON_X, JOY_BUTTON_Y, JOY_BUTTON_B].find(e.button_index)
+		if i >= 0 and i < quiz_btns.size():
+			get_viewport().set_input_as_handled()
+			quiz_btns[i].grab_focus()
+			quiz_btns[i].pressed.emit()
+
+
+# ---------------------------------------------------------------- pausa
+func can_pause() -> bool:
+	return hud_box.visible and not menu.visible and not modal_open() and not get_tree().paused
+
+
+func open_pause() -> void:
+	get_tree().paused = true
+	Sfx.play("pop")
+	_fill_pause()
+	show_modal("pause")
+
+
+func close_pause() -> void:
+	show_modal("pause", false)
+	get_tree().paused = false
+	G.main.trig_on = {"poder": false, "trocar_poder": false}
+
+
+func _fill_pause() -> void:
+	pause_snd.text = "Som: ligado" if Sfx.on else "Som: desligado"
+	pause_qual.text = qual_btn.text
+	for c in pause_list.get_children():
+		pause_list.remove_child(c)
+		c.queue_free()
+	for it in [["andar", "Andar"], ["camera", "Girar a câmera"], ["pular", "Pular (segure: gancho)"], ["braco", "Braço mecânico"],
+			["usar", "Usar, pegar, escalar"], ["agachar", "Agachar"], ["poder", "Usar o poder"], ["trocar", "Trocar de poder"],
+			["oficina", "Oficina"], ["pausa", "Pausa"]]:
+		pause_list.add_child(L(G.btn(it[0]), 21, YEL, true))
+		pause_list.add_child(L(it[1] + "     ", 21))
 
 
 func _nav_list(n: Control) -> Array[Button]:
@@ -968,13 +1114,17 @@ func show_quiz(c: Dictionary) -> void:
 	quiz_msg.text = ""
 	for ch in quiz_row.get_children():
 		ch.queue_free()
+	quiz_btns.clear()
 	var order := range(c.opts.size())
 	order.shuffle()
 	for i in order:
 		var idx: int = i
 		var b := B(c.opts[i], func(): G.main.quiz_answer(idx), Color("#7b5cff"))
 		b.add_theme_font_size_override("font_size", 26)
+		b.set_meta("txt", c.opts[i])
+		quiz_btns.append(b)
 		quiz_row.add_child(b)
+	_quiz_labels()
 	show_modal("quiz")
 
 
@@ -1084,6 +1234,20 @@ func _modals() -> void:
 	v.add_child(row)
 	row.add_child(B("Abrir a Oficina", func(): G.main.lvlcard_shop(), Color("#7b5cff")))
 	row.add_child(B("Próximo nível", func(): G.main.lvlcard_go(), CYAN))
+	# pausa: lista de botões, som e gráficos
+	v = _modal("pause")
+	var pt := L("Pausa", 40, YEL, true, 12)
+	pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(pt)
+	pause_list = GridContainer.new()
+	pause_list.columns = 4
+	pause_list.add_theme_constant_override("h_separation", 14)
+	v.add_child(pause_list)
+	v.add_child(B("Continuar", func(): close_pause(), CYAN))
+	pause_snd = B("", func(): _toggle_sound(); _fill_pause(), Color("#7b5cff"))
+	v.add_child(pause_snd)
+	pause_qual = B("", func(): G.main.cycle_quality(); _fill_pause(), Color("#7b5cff"))
+	v.add_child(pause_qual)
 	# oficina
 	v = _modal("shop")
 	var st := L("Oficina do Braço", 40, YEL, true, 12)
@@ -1161,5 +1325,6 @@ func render_shop(items: Array) -> void:
 		else:
 			var b := B("Precisa do braço" if lock else "%d moedas" % it.price, func(): G.main.buy(it.id), YEL)
 			b.disabled = lock or G.coins < it.price
+			b.set_meta("item", it.name)
 			b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			h.add_child(b)
