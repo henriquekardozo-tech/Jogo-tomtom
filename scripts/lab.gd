@@ -594,7 +594,7 @@ func enter() -> void:
 		main.say(M, "Ali na parede está o Mural das Mestras: mulheres que me inspiram. Dá uma olhada quando quiser.", 4.4)
 		main.say(M, "Primeiro poder: o IMPULSO. Os braços empurram você para a frente, bem rápido.", 4.0, func():
 			main.learn_power("dash")
-			main.power_modal("Novo poder!", "Impulso", "Aperte Poder (Q, gatilho direito ou o botão Poder) para dar um impulso para a frente. Funciona no chão e no ar! Use para atravessar o fosso de espuma e para derrubar a parede de caixas.", "Entendi!", func():
+			main.power_modal("Novo poder!", "Impulso", "Aperte {poder} para dar um impulso para a frente. Funciona no chão e no ar! Use para atravessar o fosso de espuma e para derrubar a parede de caixas.", "Entendi!", func():
 				G.phase = "bonus"
 				stage = "dash"
 				checkpoint = Vector3(X(-9.6), FY, 0.0)
@@ -652,8 +652,7 @@ func _break_wall(dir: Vector3) -> void:
 	main.say("Mestra", "Isso! Força com direção: é isso que faz a diferença.", 3.0)
 	main.say("Mestra", "Segundo poder: a LANTERNA. A luz não serve só para enxergar: ela mostra que o escuro não esconde nada de mais.", 5.0, func():
 		main.learn_power("luz")
-		var how := "o botão Trocar" if G.touch else "Tab (ou R)"
-		main.power_modal("Novo poder!", "Lanterna", "Escolha a Lanterna com %s e aperte Poder: um dos braços acende uma luz forte para a frente. Aponte para os 3 sensores da sala escura. As sombrinhas de treino congelam e somem na luz." % how, "Vamos lá!", func():
+		main.power_modal("Novo poder!", "Lanterna", "Escolha a Lanterna com {trocar} e aperte {poder}: um dos braços acende uma luz forte para a frente. Aponte para os 3 sensores da sala escura. As sombrinhas de treino congelam e somem na luz.", "Vamos lá!", func():
 			G.phase = "bonus"
 			stage = "luz"
 			checkpoint = Vector3(X(12.5), FY, 0.0)
@@ -698,7 +697,7 @@ func _luz_done() -> void:
 	main.say("Mestra", "Olhar de frente para o que dá medo: essa é a primeira coragem.", 3.6)
 	main.say("Mestra", "Terceiro poder: o ESCUDO. Às vezes ser forte é se proteger, e proteger quem a gente ama.", 4.6, func():
 		main.learn_power("escudo")
-		main.power_modal("Novo poder!", "Escudo", "Escolha o Escudo e aperte Poder: uma bolha protege você por alguns segundos. Se uma bolinha de espuma bater no escudo, ela VOLTA! Devolva as bolinhas para desligar os 2 canhões.", "Pode mandar!", func():
+		main.power_modal("Novo poder!", "Escudo", "Escolha o Escudo com {trocar} e aperte {poder}: uma bolha protege você por alguns segundos. Se uma bolinha de espuma bater no escudo, ela VOLTA! Devolva as bolinhas para desligar os 2 canhões.", "Pode mandar!", func():
 			G.phase = "bonus"
 			stage = "escudo"
 			checkpoint = Vector3(X(28.0), FY, 0.0)
@@ -910,7 +909,7 @@ func _update_dash(dt: float, pp: Vector3) -> void:
 		if falls == 1:
 			main.say("Mestra", "Caiu? Tudo bem. Levanta, respira e tenta de novo. É assim que se aprende.", 4.0)
 		elif falls == 3:
-			main.say("Mestra", "Dica: pule e, lá no alto, aperte Poder. O Impulso no ar vai longe!", 4.0)
+			main.say("Mestra", "Dica: pule e, lá no alto, aperte {poder}. O Impulso no ar vai longe!", 4.0)
 	if pp.x > X(-2.5) and pp.y > FY - 0.2:
 		checkpoint = Vector3(X(-1.0), FY, 0.0) if pp.x < X(0.5) else Vector3(X(8.0), FY, 0.0)
 	# encostado na parede de caixas sem usar o Impulso

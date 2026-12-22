@@ -30,20 +30,26 @@ de verdade da tela); os botões de toque continuam do mesmo tamanho e somem enqu
 
 ## Controles
 
-| Ação | Teclado e mouse | Controle de videogame | Celular |
+| Ação | Teclado e mouse | Controle do PS5 (Xbox) | Celular |
 |---|---|---|---|
 | Andar | WASD ou setas | Analógico esquerdo | Bolinha da esquerda |
-| Pular (2x com o Braço Mola) | Espaço | A | Pular |
-| Gancho (pegar o próximo gancho) | Pular e **segurar** o Espaço | Segurar A | Segurar Pular |
-| Braço mecânico (atacar, lançar) | Clique ou J | X ou RB | Braço, ou um toque na tela |
-| Usar, pegar, ler carta | F | Y | Usar |
-| Passar as falas | Enter, Espaço ou clique | A | Tocar na caixa da fala |
-| Agachar (andar escondido) | Shift (segurar) ou C | LB ou B | Agachar |
-| Usar o poder (Impulso, Lanterna, Escudo) | Q | Gatilho direito | Poder |
-| Trocar de poder | Tab ou R | Gatilho esquerdo | Trocar |
+| Pular (2x com o Braço Mola) | Espaço | X (A) | Pular |
+| Gancho (pegar o próximo gancho) | Pular e **segurar** o Espaço | Segurar X (A) | Segurar Pular |
+| Braço mecânico (atacar, lançar) | Clique ou J | Quadrado ou R1 (X ou RB) | Braço, ou um toque na tela |
+| Usar, pegar, ler carta | F | Triângulo (Y) | Usar |
+| Passar as falas | Enter, Espaço ou clique | X (A) | Tocar na caixa da fala |
+| Agachar (andar escondido) | Shift (segurar) ou C | L1 (segurar) ou Bola (LB ou B) | Agachar |
+| Usar o poder (Impulso, Lanterna, Escudo) | Q | R2 (RT) | Poder |
+| Trocar de poder | Tab ou R | L2 ou seta para cima (LT) | Trocar |
 | Girar a câmera | Arrastar o mouse, ou Z e X | Analógico direito | Arrastar o dedo |
-| Oficina do Braço | O | Back | Botão Oficina |
+| Oficina do Braço | O | Create (Back) | Botão Oficina |
+| Escolher nas janelas e no menu | Mouse | Direcional ou analógico, X (A) confirma, Bola (B) sai da Oficina | Tocar |
+| Começar o jogo | Enter | Options (Menu) | Começar |
 | Gráficos Alto / Médio / Leve | G | | Botão Gráficos |
+
+Dá para jogar tudo com o controle, no Godot e no site. Conecte o controle no computador e aperte qualquer botão:
+as dicas na tela passam a mostrar os botões dele. Mexeu no teclado ou no mouse, elas voltam a mostrar as teclas.
+Só o nome do herói precisa do teclado.
 
 As falas aparecem letra por letra, com um somzinho de voz para cada personagem, e **só passam quando você clica**
 (ou aperta Enter ou Espaço), para dar tempo de ler com calma. Enquanto a fala está na tela, o jogo espera.
@@ -136,6 +142,7 @@ O `tests/teste_bolsao.tscn` procura cantinhos do chão (atrás de móveis, entre
 O `tests/teste_camera.tscn` anda pelo quarto, pela casa, pelo laboratório e pela torre e mede quanto tempo a câmera fica colada no herói ou tapada por parede.
 O `tests/teste_torre.tscn` joga o chefe 2: sobe todos os degraus da torre, testa o vento, acende os faróis, atravessa a ponte das nuvens e vence a luta final.
 O `tests/teste_mestras.tscn` confere as 7 Cartas das Mestras: se dá para chegar em cada uma, se a resposta errada é recusada e se cada poder especial funciona.
+O `tests/teste_controle.tscn` joga o nível 1 e passa por todas as janelas só com o controle de videogame (botões, analógicos e gatilhos).
 Com `CELULAR=1` o jogo finge ser um celular deitado (bom para tirar fotos de como fica no celular).
 (Rodam com `godot --headless --fixed-fps 60 res://tests/teste_escalar.tscn`; com `--fixed-fps 20` o teste fica parecido com um computador lento rodando o site.)
 O GitHub roda esse teste a cada mudança. Para rodar no seu computador, abra essa cena no Godot e aperte **F6**.

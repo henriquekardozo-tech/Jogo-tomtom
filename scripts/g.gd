@@ -8,7 +8,7 @@ const WH := 6.0
 
 const LVXP := [0, 0, 40, 100, 180, 280, 400, 550, 720, 900, 1100]
 
-const VERSAO := "9 · 15/dez/2026"     # mude a cada atualização publicada
+const VERSAO := "10 · 22/dez/2026"     # mude a cada atualização publicada
 
 var hero := {
 	"name": "Tomtom",
@@ -59,6 +59,8 @@ const POWER_INFO := {
 var sneaking := false
 var quality := "alto"
 var touch := false
+var pad := false         # o último botão apertado foi de um controle de videogame (muda sozinho para teclado/mouse/toque)
+var pad_xbox := false    # controle estilo Xbox (A B X Y); senão, nomes do PlayStation (X, Bola, Quadrado, Triângulo)
 var phone := false       # tela pequena de celular: câmera mais perto e letras maiores (calculado no ui.gd)
 var time := 0.0
 
@@ -101,6 +103,50 @@ func screen_css() -> Vector2:
 			return Vector2(float(w), float(h))
 	var win := Vector2(get_tree().root.size)
 	return win / maxf(1.0, DisplayServer.screen_get_scale())
+
+
+# ---------------------------------------------------------------- controle de videogame
+## Descobre o que a pessoa está usando agora, para as dicas na tela mostrarem o botão certo.
+func _input(e: InputEvent) -> void:
+	if (e is InputEventJoypadButton and e.pressed) or (e is InputEventJoypadMotion and absf(e.axis_value) > 0.5):
+		pad = true
+		var nm := Input.get_joy_name(e.device).to_lower()
+		pad_xbox = nm.contains("xbox") or nm.contains("xinput") or nm.contains("045e")
+	elif (e is InputEventKey and e.pressed) or (e is InputEventMouseButton and e.pressed) or e is InputEventScreenTouch:
+		pad = false
+	elif e is InputEventMouseMotion and e.relative.length() > 6.0:
+		pad = false
+
+
+# botão de cada ação: [celular, teclado, PlayStation, Xbox]
+const BTN := {
+	"pular": ["Pular", "Espaço", "X", "A"],
+	"usar": ["Usar", "F", "Triângulo", "Y"],
+	"braco": ["Braço", "J ou clique", "Quadrado", "X"],
+	"poder": ["Poder", "Q", "R2", "RT"],
+	"trocar": ["Trocar", "Tab", "L2", "LT"],
+	"agachar": ["Agachar", "Shift ou C", "L1 ou Bola", "LB ou B"],
+	"voltar": ["Voltar", "O", "Bola", "B"],
+	"comecar": ["Começar", "Enter", "Options", "Menu"],
+}
+
+
+## Nome do botão da ação no aparelho em uso. Ex.: btn("usar") = "F" no teclado e "Triângulo" no PS5.
+func btn(a: String) -> String:
+	var i := 1
+	if pad:
+		i = 3 if pad_xbox else 2
+	elif touch:
+		i = 0
+	return BTN[a][i]
+
+
+## Troca {usar}, {pular}, {poder}... pelo nome do botão em uso.
+func tx(t: String) -> String:
+	if t.contains("{"):
+		for a in BTN:
+			t = t.replace("{%s}" % a, btn(a))
+	return t
 
 
 func save_quality() -> void:

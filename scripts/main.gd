@@ -15,8 +15,8 @@ const Trovao := preload("res://scripts/trovao.gd")
 const SHOP := [
 	{"id": "jump2", "icon": "2x", "col": Color("#3ee6e0"), "name": "Braço Mola", "price": 15, "desc": "Pulo duplo! Aperte pular de novo no ar."},
 	{"id": "arm2", "icon": "+1", "col": Color("#ff9f4a"), "name": "Segundo Braço", "price": 25, "desc": "Mais um braço nas costas: golpes com o dobro de força."},
-	{"id": "hook", "icon": "G", "col": Color("#ffd23f"), "name": "Braço Gancho", "price": 20, "desc": "Pule perto de um gancho dourado e SEGURE o Pular: o braço agarra e você balança até lugares altos."},
-	{"id": "grab", "icon": "P", "col": Color("#b8f5c0"), "name": "Braço Pegador", "price": 20, "desc": "Pegue brinquedos (Usar) e lance nos inimigos (Braço)."},
+	{"id": "hook", "icon": "G", "col": Color("#ffd23f"), "name": "Braço Gancho", "price": 20, "desc": "Pule perto de um gancho dourado e SEGURE {pular}: o braço agarra e você balança até lugares altos."},
+	{"id": "grab", "icon": "P", "col": Color("#b8f5c0"), "name": "Braço Pegador", "price": 20, "desc": "Pegue brinquedos ({usar}) e lance nos inimigos ({braco})."},
 	{"id": "heart", "icon": "<3", "col": Color("#ff4d6d"), "name": "Coração Extra", "price": 12, "desc": "+1 coração de vida. Dá pra comprar 2 vezes.", "max": 2},
 	{"id": "magnet", "icon": "M", "col": Color("#c9d3e6"), "name": "Ímã de Moedas", "price": 10, "desc": "As moedas perto de você vêm sozinhas."},
 ]
@@ -166,9 +166,9 @@ func _ready() -> void:
 
 
 # ---------------------------------------------------------------- controles
-func _key(action: String, keys: Array, pads := [], axes := []) -> void:
+func _key(action: String, keys: Array, pads := [], axes := [], dead := 0.2) -> void:
 	if not InputMap.has_action(action):
-		InputMap.add_action(action, 0.2)
+		InputMap.add_action(action, dead)
 	for k in keys:
 		var e := InputEventKey.new()
 		e.physical_keycode = k
@@ -200,14 +200,36 @@ func _input_map() -> void:
 	_key("agachar", [KEY_SHIFT], [JOY_BUTTON_LEFT_SHOULDER])
 	_key("agachar_fixo", [KEY_C], [JOY_BUTTON_B])
 	_key("oficina", [KEY_O], [JOY_BUTTON_BACK])
-	_key("poder", [KEY_Q, KEY_L], [], [[JOY_AXIS_TRIGGER_RIGHT, 1.0]])
-	_key("trocar_poder", [KEY_TAB, KEY_R], [JOY_BUTTON_DPAD_UP], [[JOY_AXIS_TRIGGER_LEFT, 1.0]])
+	_key("poder", [KEY_Q, KEY_L], [], [[JOY_AXIS_TRIGGER_RIGHT, 1.0]], 0.4)
+	_key("trocar_poder", [KEY_TAB, KEY_R], [JOY_BUTTON_DPAD_UP], [[JOY_AXIS_TRIGGER_LEFT, 1.0]], 0.4)
 	_key("graficos", [KEY_G], [])
 	_key("som", [KEY_M], [])
 	_key("ok", [KEY_ENTER, KEY_KP_ENTER], [JOY_BUTTON_START])
+	# janelas: o Godot não vem com botão do controle para confirmar
+	_key("ui_accept", [], [JOY_BUTTON_A])
+
+
+## Os gatilhos (L2/R2) chegam como eixo, com vários avisos enquanto o dedo aperta: só o primeiro vale.
+var trig_on := {"poder": false, "trocar_poder": false}
+
+
+func _trigger(e: InputEventJoypadMotion) -> void:
+	for a in trig_on:
+		if not e.is_action(a):
+			continue
+		var on := e.is_action_pressed(a)
+		if on and not trig_on[a] and not reading():
+			if a == "poder":
+				player.use_power()
+			elif not G.paused():
+				cycle_power()
+		trig_on[a] = on
 
 
 func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventJoypadMotion:
+		_trigger(e)
+		return
 	# lendo uma fala: qualquer botão principal (pular, usar, braço, Enter, clique, toque) passa a fala
 	if reading() and not G.paused():
 		var go := false
@@ -235,7 +257,10 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e.is_action_pressed("trocar_poder"):
 			cycle_power()
 		if e.is_action_pressed("agachar_fixo"):
-			toggle_sneak()
+			if G.phase == "shop" and e is InputEventJoypadButton:
+				close_shop()      # Bola = voltar
+			elif not G.paused():
+				toggle_sneak()
 		if e.is_action_pressed("oficina"):
 			if G.phase == "shop":
 				close_shop()
@@ -1145,7 +1170,7 @@ func on_alert() -> void:
 
 # ---------------------------------------------------------------- mensagens e falas
 func toast(t: String, dur := 1.8) -> void:
-	ui.toast(t, dur)
+	ui.toast(G.tx(t), dur)
 
 
 func flash(c: Color, a := 0.6) -> void:
@@ -1248,7 +1273,7 @@ func _update_dialog(dt: float) -> void:
 	if d_cur == null and not dq.is_empty():
 		d_cur = dq.pop_front()
 		var nm: String = G.hero.name
-		var txt := String(d_cur.text).replace("{n}", nm)
+		var txt := G.tx(String(d_cur.text).replace("{n}", nm))
 		var auto := _line_auto()
 		ui.show_dialog(String(d_cur.who).replace("{n}", nm), txt, not talk_auto)
 		d_t = d_cur.dur
@@ -1487,7 +1512,7 @@ func nearest_inter():
 	if player.hang != null:
 		var n = player.next_ring_from(player.hang.ring, 5.2)
 		if n != null:
-			return {"label": "Pular: soltar  ·  Segure o Pular: próximo gancho", "hint": true, "act": func(): pass}
+			return {"label": "{pular}: soltar  ·  Segure {pular}: próximo gancho", "hint": true, "act": func(): pass}
 		return {"label": "Soltar do gancho", "act": func(): player.release_hang(false)}
 	var best = null
 	var bd := 99.0
@@ -1527,7 +1552,7 @@ func nearest_inter():
 				rd = d3
 				br = r
 		if br != null:
-			return {"label": "Gancho: pule e SEGURE o Pular", "hint": true, "act": func(): pass}
+			return {"label": "Gancho: pule e SEGURE {pular}", "hint": true, "act": func(): pass}
 	return null
 
 
@@ -1590,7 +1615,7 @@ func grab_item(g: Dictionary) -> void:
 	(g.rb as RigidBody3D).freeze = true
 	player.armg.hold = true
 	Sfx.play("grab")
-	once_toast("grabhint", "Aperte Braço para lançar!")
+	once_toast("grabhint", "Aperte {braco} para lançar!")
 
 
 func throw_obj() -> void:
@@ -1736,7 +1761,7 @@ func open_package() -> void:
 		burst(Vector3(player.global_position.x, 1.5, player.global_position.z), Color("#3ee6e0"), 22, 4.0)
 		Sfx.play("magic")
 		after(0.8, func():
-			var how := "toque na tela (ou no botão Braço)" if G.touch else "clique ou aperte J"
+			var how := "aperte {braco}" if G.pad else ("toque na tela (ou no botão Braço)" if G.touch else "clique ou aperte J")
 			power_modal("Novo poder!", "Braço Mecânico nº 1", "Um braço robótico saiu da mochila e se prendeu nas suas costas. Ele obedece você! Para esticar o braço e acertar as coisas, %s." % how, "Vamos testar!", func():
 				G.phase = "training"
 				ui.set_obj("Teste o braço: derrube as 3 torres de blocos")
@@ -1753,7 +1778,7 @@ func power_modal(t: String, n: String, txt: String, btn: String, cb: Callable) -
 	G.phase = "power"
 	ui.pow_title.text = t
 	ui.pow_name.text = n
-	ui.pow_text.text = txt
+	ui.pow_text.text = G.tx(txt)
 	ui.pow_btn.text = btn
 	pow_cb = cb
 	ui.show_modal("power")
@@ -1877,8 +1902,8 @@ func blackout2() -> void:
 		G.phase = "stealth"
 		ui.set_obj("Pegue as 3 pilhas nos lugares altos sem ser visto")
 		say("Mestra M.", "Calma. Paciência também é coragem. Os Olhudos não enxergam lá em cima.", 4.5)
-		say("Mestra M.", "Agache (Shift, C ou botão Agachar) para andar escondido e pegue eles por trás.", 4.5)
-		say("Mestra M.", "Uma pilha está em cima do armário. Encoste nele e pule, ou aperte Usar: você escala sozinho.", 4.5)
+		say("Mestra M.", "Agache ({agachar}) para andar escondido e pegue eles por trás.", 4.5)
+		say("Mestra M.", "Uma pilha está em cima do armário. Encoste nele e pule, ou aperte {usar}: você escala sozinho.", 4.5)
 		say("Mestra M.", "Pule na cama para ir bem alto. E a TV distrai os Olhudos.", 4.0))
 
 
@@ -1971,7 +1996,7 @@ func blackout3() -> void:
 		ui.set_boss(1.0)
 		hud()
 		Sfx.music("boss")
-		say("Mestra M.", "Pense antes de agir. A Sombra é forte no escuro: acenda uma luz (Usar) e depois ataque!", 4.5))
+		say("Mestra M.", "Pense antes de agir. A Sombra é forte no escuro: acenda uma luz ({usar}) e depois ataque!", 4.5))
 
 
 func lamp_on(id: String) -> void:
@@ -2178,7 +2203,7 @@ func hurt_player(src: Vector3) -> void:
 	if G.hearts <= 0:
 		G.phase = "lose"
 		ui.lose_title.text = "Ops! Os medos te pegaram." if G.level == 2 else "Ops! A Sombra te pegou."
-		ui.lose_text.text = "Mestra M.: \"Cair faz parte. Fique nos lugares altos, ande agachado e pegue os Olhudos POR TRÁS.\"" if G.level == 2 else "Mestra M.: \"Cair faz parte. Acenda uma luz (Usar), ataque quando a Sombra estiver tonta e PULE o pisão.\""
+		ui.lose_text.text = G.tx("Mestra M.: \"Cair faz parte. Fique nos lugares altos, ande agachado e pegue os Olhudos POR TRÁS.\"" if G.level == 2 else "Mestra M.: \"Cair faz parte. Acenda uma luz ({usar}), ataque quando a Sombra estiver tonta e PULE o pisão.\"")
 		ui.show_modal("lose")
 
 
@@ -2227,7 +2252,7 @@ func retry() -> void:
 		player.global_position = Vector3(3, 0, 3)
 		player.reset_moves()
 		G.phase = "fight"
-		say("Mestra M.", "Errar faz parte de aprender. Acenda uma luz (Usar) e ataque quando a Sombra estiver tonta!", 4.0)
+		say("Mestra M.", "Errar faz parte de aprender. Acenda uma luz ({usar}) e ataque quando a Sombra estiver tonta!", 4.0)
 	hud()
 
 
@@ -2335,7 +2360,7 @@ func hit_target(t: Dictionary, dmg: int, thrown: bool) -> void:
 				Sfx.play("block")
 				burst(Vector3(boss.pos.x, 1.4, boss.pos.z), Color("#cbb2ff"), 8, 3.0)
 				if hint_cd <= 0.0:
-					say("Mestra M.", "Bloqueado! No escuro ela é forte. Primeiro a luz (Usar), depois o golpe.", 3.0)
+					say("Mestra M.", "Bloqueado! No escuro ela é forte. Primeiro a luz ({usar}), depois o golpe.", 3.0)
 					hint_cd = 6.0
 
 
