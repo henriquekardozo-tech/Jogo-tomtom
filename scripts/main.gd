@@ -132,6 +132,8 @@ func _ready() -> void:
 	G.up = {}
 	G.bonuses = {}
 	G.cards = {}
+	G.powers = []
+	G.power = ""
 	G.time = 0.0
 	_input_map()
 	_environment()
@@ -229,6 +231,12 @@ func _trigger(e: InputEventJoypadMotion) -> void:
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventJoypadMotion:
 		_trigger(e)
+		return
+	# pausa: Options no controle, P ou Esc no teclado
+	if ((e is InputEventJoypadButton and e.pressed and e.button_index == JOY_BUTTON_START) \
+			or (e is InputEventKey and e.pressed and not e.echo and e.physical_keycode in [KEY_P, KEY_ESCAPE])) and ui.can_pause():
+		ui.open_pause()
+		get_viewport().set_input_as_handled()
 		return
 	# lendo uma fala: qualquer botão principal (pular, usar, braço, Enter, clique, toque) passa a fala
 	if reading() and not G.paused():
@@ -1718,6 +1726,8 @@ func start_game() -> void:
 	say("{n}", "Ué? O que é aquilo brilhando na escrivaninha?")
 	ui.set_obj("Descubra o que brilha na escrivaninha. Explore o quarto e pegue moedas!")
 	marker_pts = [room.letter.global_position]
+	if G.pad:
+		toast("{pausa}: pausa e lista de botões", 4.0)
 
 
 func read_letter() -> void:

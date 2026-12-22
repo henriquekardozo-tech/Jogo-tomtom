@@ -176,13 +176,27 @@ func _ready() -> void:
 	main.clear_talk()
 	main.mestras.open("marta")
 	await _frames(40)
+	_ok(main.ui.legend.visible, "a faixa de baixo mostra os botões")
+	var right := 0
+	for i in 3:
+		if main.ui.quiz_btns[i].get_meta("txt") == "Futebol":
+			right = i
+	var keys := [JOY_BUTTON_X, JOY_BUTTON_Y, JOY_BUTTON_B]
+	await _btn(keys[(right + 1) % 3])
+	_ok(_open("quiz") and main.ui.quiz_msg.text != "", "pergunta: resposta errada pelo botão dela")
+	await _btn(keys[right])
+	_ok(not _open("quiz") and G.bonus_on("marta"), "pergunta: Quadrado, Triângulo ou Bola respondem direto")
+	await _frames(40)
+	await _btn(JOY_BUTTON_A)
+	main.mestras.open("ada")
+	await _frames(40)
 	for i in 3:
 		if not _open("quiz"):
 			break
 		await _btn(JOY_BUTTON_A)
 		if _open("quiz"):
 			await _btn(JOY_BUTTON_DPAD_DOWN)
-	_ok(not _open("quiz") and G.bonus_on("marta"), "pergunta: escolhe e responde com o controle")
+	_ok(not _open("quiz") and G.bonus_on("ada"), "pergunta: escolhe e responde com o controle")
 	await _frames(40)
 	await _btn(JOY_BUTTON_A)
 	_ok(not _open("power") and G.phase == "stealth", "pergunta: X fecha o poder ganho")
@@ -194,6 +208,23 @@ func _ready() -> void:
 	_ok(G.power == "luz", "L2 troca o poder uma vez só (%s)" % G.power)
 	await _trigger(JOY_AXIS_TRIGGER_RIGHT)
 	_ok(main.player.light_t > 0.0, "R2 usa o poder")
+
+	# --- pausa
+	await _btn(JOY_BUTTON_START)
+	_ok(_open("pause") and get_tree().paused, "Options pausa o jogo")
+	await _frames(40)
+	_ok(_focus() != null and _focus().text == "Continuar", "pausa: Continuar já escolhido")
+	var q0: String = G.quality
+	await _btn(JOY_BUTTON_DPAD_DOWN)
+	await _btn(JOY_BUTTON_A)
+	_ok(not Sfx.on, "pausa: desliga o som")
+	await _btn(JOY_BUTTON_A)
+	await _btn(JOY_BUTTON_DPAD_DOWN)
+	for i in 3:
+		await _btn(JOY_BUTTON_A)
+	_ok(Sfx.on and G.quality == q0, "pausa: troca os gráficos")
+	await _btn(JOY_BUTTON_B)
+	_ok(not _open("pause") and not get_tree().paused and G.phase == "stealth", "Bola volta para o jogo")
 
 	# --- fim da fase, nomes dos botões e volta para o teclado
 	G.phase = "end"

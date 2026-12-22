@@ -8,7 +8,7 @@ const WH := 6.0
 
 const LVXP := [0, 0, 40, 100, 180, 280, 400, 550, 720, 900, 1100]
 
-const VERSAO := "10 · 22/dez/2026"     # mude a cada atualização publicada
+const VERSAO := "11 · 22/dez/2026"     # mude a cada atualização publicada
 
 var hero := {
 	"name": "Tomtom",
@@ -127,6 +127,10 @@ const BTN := {
 	"trocar": ["Trocar", "Tab", "L2", "LT"],
 	"agachar": ["Agachar", "Shift ou C", "L1 ou Bola", "LB ou B"],
 	"voltar": ["Voltar", "O", "Bola", "B"],
+	"oficina": ["Oficina", "O", "Create", "View"],
+	"pausa": ["Pausa", "P ou Esc", "Options", "Menu"],
+	"camera": ["Arrastar o dedo", "Mouse ou Z e X", "Analógico direito", "Analógico direito"],
+	"andar": ["Bolinha", "WASD ou setas", "Analógico esquerdo", "Analógico esquerdo"],
 	"comecar": ["Começar", "Enter", "Options", "Menu"],
 }
 

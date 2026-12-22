@@ -44,11 +44,14 @@ de verdade da tela); os botões de toque continuam do mesmo tamanho e somem enqu
 | Girar a câmera | Arrastar o mouse, ou Z e X | Analógico direito | Arrastar o dedo |
 | Oficina do Braço | O | Create (Back) | Botão Oficina |
 | Escolher nas janelas e no menu | Mouse | Direcional ou analógico, X (A) confirma, Bola (B) sai da Oficina | Tocar |
+| Responder as Cartas das Mestras | Mouse | Quadrado, Triângulo ou Bola (X, Y ou B), cada um na sua resposta | Tocar |
+| Pausa (lista de botões, som e gráficos) | P ou Esc | Options (Menu) | |
 | Começar o jogo | Enter | Options (Menu) | Começar |
-| Gráficos Alto / Médio / Leve | G | | Botão Gráficos |
+| Gráficos Alto / Médio / Leve | G | Na pausa | Botão Gráficos |
 
 Dá para jogar tudo com o controle, no Godot e no site. Conecte o controle no computador e aperte qualquer botão:
 as dicas na tela passam a mostrar os botões dele. Mexeu no teclado ou no mouse, elas voltam a mostrar as teclas.
+Em cada janela, uma faixa embaixo mostra qual botão escolhe, confirma e volta. Se o controle desligar, o jogo pausa.
 Só o nome do herói precisa do teclado.
 
 As falas aparecem letra por letra, com um somzinho de voz para cada personagem, e **só passam quando você clica**
@@ -142,6 +145,7 @@ O `tests/teste_bolsao.tscn` procura cantinhos do chão (atrás de móveis, entre
 O `tests/teste_camera.tscn` anda pelo quarto, pela casa, pelo laboratório e pela torre e mede quanto tempo a câmera fica colada no herói ou tapada por parede.
 O `tests/teste_torre.tscn` joga o chefe 2: sobe todos os degraus da torre, testa o vento, acende os faróis, atravessa a ponte das nuvens e vence a luta final.
 O `tests/teste_mestras.tscn` confere as 7 Cartas das Mestras: se dá para chegar em cada uma, se a resposta errada é recusada e se cada poder especial funciona.
+Com `CONTROLE=1` o `teste_automatico` faz tudo com os botões do controle: ações, falas, janelas e compras, do menu ao fim da fase.
 O `tests/teste_controle.tscn` joga o nível 1 e passa por todas as janelas só com o controle de videogame (botões, analógicos e gatilhos).
 Com `CELULAR=1` o jogo finge ser um celular deitado (bom para tirar fotos de como fica no celular).
 (Rodam com `godot --headless --fixed-fps 60 res://tests/teste_escalar.tscn`; com `--fixed-fps 20` o teste fica parecido com um computador lento rodando o site.)
